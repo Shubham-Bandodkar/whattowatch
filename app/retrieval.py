@@ -4,11 +4,10 @@ import math
 import sqlite3
 from functools import lru_cache
 
-import faiss
 import numpy as np
 
 from app import config
-from app.embeddings import embed_query
+from app.embeddings import embed_query, get_model
 
 INDEX_PATH = config.DB_PATH.parent / "movies.faiss"
 IDS_PATH = config.DB_PATH.parent / "movie_ids.npy"
@@ -22,6 +21,9 @@ POOL_SIZE = 300          # nearest neighbours to re-score before cutting to top_
 
 @lru_cache(maxsize=1)
 def load_index():
+    get_model()   # load torch before faiss (avoids an OpenMP clash on macOS)
+    import faiss
+    faiss.omp_set_num_threads(1)
     return faiss.read_index(str(INDEX_PATH)), np.load(IDS_PATH)
 
 
