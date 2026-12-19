@@ -114,6 +114,20 @@ python -m scripts.recommend "less gore, more mystery" --previous "five friends a
 - Credentials: `LLM_API_KEY` in `.env`, or leave it empty and use `ant auth login` / `ANTHROPIC_API_KEY`.
 - `LLM_PROVIDER=openai_compatible` + `LLM_BASE_URL` works for Groq/OpenRouter-style APIs.
 
+### Names and spellings (added after Phase 4)
+
+Embeddings alone miss names: "movie about prince ashoka" ranked *Aśoka* #162. Two fixes run before
+the rerank (`app/recommender.py`):
+
+1. **Query rewrite** (`app/query_rewrite.py`): one small LLM call turns the request into a
+   synopsis-style description (expanding names and spelling variants) and lists specific titles
+   the request points to. We search with both the user's words and the rewrite.
+2. **Fuzzy title match** (`app/titles.py`): words in the query and the LLM's title guesses are
+   matched against real titles, ignoring accents and transliteration (`sh`/`s`, `aa`/`a`).
+   Common words ("prince", "love") don't count on their own. Matches join the 30 candidates.
+
+Both only add movies that exist in the database, and both work (minus the rewrite) without an LLM.
+
 ## Test UI
 
 ```bash
@@ -148,3 +162,9 @@ tests/
   fake_tmdb.py  offline TMDB stand-in for tests
 data/           generated files (git-ignored)
 ```
+
+### Filters from plain words
+"hindi", "bollywood", "korean" and similar words limit the search to that original language;
+the LLM rewrite also sets years ("90s"), max runtime ("short") and genres ("sci-fi", "scary").
+Language, years and runtime are hard filters. Genres only boost films tagged with that genre,
+because TMDB's genre tags are incomplete.

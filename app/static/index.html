@@ -70,7 +70,10 @@ async function run(e) {
     const data = await res.json();
     const list = ai ? data.movies : data.results;
     status.textContent = `${list.length} results in ${Math.round(performance.now() - t0)} ms` +
-      (ai && !data.llm_used ? ` (AI unavailable: ${data.error}; showing top search results)` : "");
+      (ai && !data.llm_used ? ` (AI unavailable: ${data.error}; showing top search results)` : "") +
+      (ai && data.debug ? ` · searched for: “${data.debug.search_text}”` +
+        (data.debug.filters ? ` · filters: ${data.debug.filters}` : "") +
+        (data.debug.title_matches.length ? ` · title matches: ${data.debug.title_matches.join(", ")}` : "") : "");
     out.innerHTML = list.map((m, i) => `
       <div class="card">
         <div class="rank">${i + 1}</div>

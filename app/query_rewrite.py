@@ -1,0 +1,56 @@
+"""Before searching, one small LLM call turns the user's words into a better search.
+
+It returns a synopsis-style description (expanding names, spelling variants, era, setting)
+for the embedding search, plus any specific movie titles the request points to. Guessed
+titles are only used if they exist in our database (see app/titles.py).
+"""
+import logging
+
+from pydantic import BaseModel
+
+from app.filters import GENRES, LANGUAGE_NAMES, Filters, clean, genres_in_text, languages_in_text
+from app.llm import call_json
+
+log = logging.getLogger(__name__)
+
+SYSTEM_PROMPT = """You turn a movie request into search input for a movie database.
+
+Return:
+- search_text: 1-3 sentences written like a movie synopsis that would match the request.
+  Spell out what the request implies: who the characters are, setting, era, genre, mood.
+  Expand names and nicknames (e.g. "SRK" -> Shah Rukh Khan) and include common spelling
+  variants of names (e.g. Ashoka / Asoka).
+- titles: up to 5 real movie titles with year, like "Asoka (2001)", ONLY when the request names
+  a specific movie, asks for movies like a named movie, or clearly points to specific films
+  (a real person's biopic, a named character, an actor's known role). For a general mood or
+  plot description, return an empty list.
+- filters: only what the user clearly asks for, otherwise leave empty/null.
+  languages: original-language codes from this list: {langs}. "Bollywood" or "Hindi" -> ["hi"],
+  "Indian" (as a film language) -> ["hi", "ta", "te", "ml", "kn"], "Korean thriller" -> ["ko"].
+  Don't set a language just because the story is set somewhere ("a movie about German soldiers").
+  year_from / year_to: "90s" -> 1990 / 1999, "recent" -> 2018 / null, "old classic" -> null / 1980.
+  max_runtime in minutes: "short" -> 100.
+  genres: TMDB genres the user clearly asks for, from: """ + ", ".join(GENRES) + """.
+  "sci-fi" or "aliens" -> ["Science Fiction"], "scary" -> ["Horror"], "funny" -> ["Comedy"].
+  Leave empty when only a plot is described.""".replace("{langs}", ", ".join(f"{c}={n}" for c, n in LANGUAGE_NAMES.items()))
+
+
+class Rewrite(BaseModel):
+    search_text: str
+    titles: list[str]
+    filters: Filters = Filters()
+
+
+def rewrite(query: str) -> Rewrite:
+    """Never fails: on any error, searches with the user's own words."""
+    try:
+        r = call_json(SYSTEM_PROMPT, query, Rewrite, max_tokens=2000)
+        r = Rewrite(search_text=r.search_text.strip() or query, titles=r.titles[:5], filters=clean(r.filters))
+    except Exception as e:
+        log.warning("Query rewrite failed, using the original query: %s", e)
+        r = Rewrite(search_text=query, titles=[])
+    # Clear language words ("hindi", "bollywood", "korean") always count, LLM or not
+    extra = [c for c in languages_in_text(query) if c not in r.filters.languages]
+    r.filters.languages += extra
+    r.filters.genres += [g for g in genres_in_text(query) if g not in r.filters.genres]
+    return r

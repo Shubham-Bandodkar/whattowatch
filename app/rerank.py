@@ -9,7 +9,8 @@ import logging
 
 from pydantic import BaseModel, ValidationError
 
-from app import config
+from app.filters import LANGUAGE_NAMES
+from app.llm import call_json
 
 log = logging.getLogger(__name__)
 TOP_N = 5
@@ -44,6 +45,7 @@ def format_candidates(candidates: list[dict]) -> str:
         overview = m["overview"] if len(m["overview"]) <= 350 else m["overview"][:350] + "…"
         lines.append(
             f"id={m['id']} | {m['title']} ({m['year']}) | {', '.join(m['genres'])} | "
+            f"{LANGUAGE_NAMES.get(m.get('language'), m.get('language') or '?')} | "
             f"{m['runtime'] or '?'} min | rating {m['rating']:.1f} | {overview}"
         )
     return "\n".join(lines)
@@ -55,46 +57,8 @@ def build_user_message(query: str, candidates: list[dict], previous_query: str |
     return f"What the user wants:\n{request}\n\nCandidates:\n{format_candidates(candidates)}"
 
 
-def call_anthropic(user_message: str) -> Picks:
-    import anthropic
-    # Uses LLM_API_KEY from .env if set; otherwise the SDK's own lookup
-    # (ANTHROPIC_API_KEY or an `ant auth login` profile).
-    client = anthropic.Anthropic(api_key=config.LLM_API_KEY or None, timeout=30.0)
-    response = client.messages.parse(
-        model=config.LLM_MODEL,
-        max_tokens=4000,                   # leaves room for the model's thinking plus 5 short reasons
-        output_config={"effort": "low"},   # an easy ranking task: low effort keeps it fast and cheap
-        system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": user_message}],
-        output_format=Picks,
-    )
-    if response.stop_reason != "end_turn" or response.parsed_output is None:
-        raise ValueError(f"LLM stopped with {response.stop_reason}")
-    return response.parsed_output
-
-
-def call_openai_compatible(user_message: str) -> Picks:
-    """For non-Claude providers with an OpenAI-style API (Groq, OpenRouter, ...)."""
-    import requests
-    resp = requests.post(
-        f"{config.LLM_BASE_URL.rstrip('/')}/chat/completions",
-        headers={"Authorization": f"Bearer {config.LLM_API_KEY}"},
-        json={"model": config.LLM_MODEL, "response_format": {"type": "json_object"},
-              "messages": [{"role": "system", "content": SYSTEM_PROMPT + '\nReply with JSON: '
-                            '{"picks": [{"id": <id>, "reason": "<reason>"}]}'},
-                           {"role": "user", "content": user_message}]},
-        timeout=30,
-    )
-    resp.raise_for_status()
-    return Picks.model_validate_json(resp.json()["choices"][0]["message"]["content"])
-
-
 def call_llm(user_message: str) -> Picks:
-    if config.LLM_PROVIDER == "anthropic":
-        return call_anthropic(user_message)
-    if config.LLM_PROVIDER in ("openai", "openai_compatible"):
-        return call_openai_compatible(user_message)
-    raise ValueError(f"Unknown LLM_PROVIDER: {config.LLM_PROVIDER}")
+    return call_json(SYSTEM_PROMPT, user_message, Picks)
 
 
 def validate_picks(picks: Picks, candidates: list[dict]) -> list[dict]:
