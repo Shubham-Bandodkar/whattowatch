@@ -23,7 +23,7 @@ This product uses the TMDB API but is not endorsed or certified by TMDB.
 | 1 | TMDB ingestion | done |
 | 2 | Embeddings + FAISS index | done |
 | 3 | Retrieval CLI | done |
-| 4 | LLM rerank + explanations | todo |
+| 4 | LLM rerank + explanations | done (needs your API key to run) |
 | 5 | Streaming availability | todo |
 | 6 | Backend API | todo |
 | 7 | Frontend | todo |
@@ -97,6 +97,22 @@ python -m scripts.search --eval                                   # score the sa
 | similarity only, title in text | not in top 30 | not in top 30 | 8/12 |
 | + popularity/rating blend | #26 | #24 | 10/12 |
 | + title removed from text, blend 0.12/0.05 | #3 | #9 | 11/12 |
+
+## Phase 4: LLM rerank and explanations
+
+```bash
+python -m scripts.recommend "five friends at a cabin, slasher vibe"
+python -m scripts.recommend "less gore, more mystery" --previous "five friends at a cabin, slasher vibe"
+```
+
+- `app/rerank.py` sends the query and the 30 candidates (title, year, genres, runtime, rating,
+  overview) to Claude Haiku 5.5 (`LLM_MODEL`) in one call at low effort, about 3k tokens in.
+- The reply is structured JSON (`{"picks": [{"id", "reason"}]}`) parsed with the SDK's
+  `messages.parse`. Picks whose id isn't a candidate are dropped, as are duplicates; max 5.
+- Any failure (no key, network, rate limit, refusal, malformed JSON) falls back to the top 5
+  search results with `llm_used: false` and the error, so the app never breaks.
+- Credentials: `LLM_API_KEY` in `.env`, or leave it empty and use `ant auth login` / `ANTHROPIC_API_KEY`.
+- `LLM_PROVIDER=openai_compatible` + `LLM_BASE_URL` works for Groq/OpenRouter-style APIs.
 
 ## Test UI
 

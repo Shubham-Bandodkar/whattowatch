@@ -5,6 +5,10 @@ requests>=2.32
 python-dotenv>=1.0
 tqdm>=4.66
 
+# Phase 4: LLM rerank (Claude via the official SDK)
+anthropic>=2.0
+pydantic>=2.0
+
 # Phase 2-3: local embeddings + vector search
 sentence-transformers>=3.0
 faiss-cpu>=1.8

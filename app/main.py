@@ -3,6 +3,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 
 from app import config
+from app.rerank import rerank
 from app.retrieval import load_index, search
 
 app = FastAPI(title="WhatToWatch")
@@ -26,3 +27,15 @@ def api_search(q: str = Query(..., min_length=3, max_length=500), k: int = Query
         return {"query": q, "results": search(q, top_k=k)}
     except FileNotFoundError:
         raise HTTPException(503, "Index not built yet. Run: python -m scripts.build_index")
+
+
+@app.get("/api/recommend")
+def api_recommend(q: str = Query(..., min_length=3, max_length=500),
+                  previous: str | None = Query(None, max_length=500)):
+    """Retrieval + LLM rerank: the final 5 with a reason each (Phase 6 will make this POST /recommend)."""
+    search_text = f"{previous}. {q}" if previous else q
+    try:
+        candidates = search(search_text, top_k=30)
+    except FileNotFoundError:
+        raise HTTPException(503, "Index not built yet. Run: python -m scripts.build_index")
+    return {"query": q, **rerank(q, candidates, previous)}

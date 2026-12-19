@@ -20,12 +20,13 @@
   .meta { color: #666; font-size: .85rem; margin: .2rem 0; }
   .overview { font-size: .9rem; margin: .3rem 0 0; }
   .status { color: #666; }
+  .why { margin: .3rem 0; color: #0a5; }
   footer { margin-top: 2rem; font-size: .8rem; color: #888; }
 </style>
 </head>
 <body>
 <h1>WhatToWatch</h1>
-<p class="sub">Test page: raw search results (top 30) before the AI picks the final 5.</p>
+<p class="sub">Test page. <label><input type="checkbox" id="ai" checked> AI picks the top 5</label> (uncheck to see the raw top 30)</p>
 
 <form id="f">
   <textarea id="q" placeholder="Describe what you want to watch..." required></textarea>
@@ -63,17 +64,21 @@ async function run(e) {
   btn.disabled = true; status.textContent = "Searching…"; out.innerHTML = "";
   const t0 = performance.now();
   try {
-    const res = await fetch("/api/search?q=" + encodeURIComponent(q));
+    const ai = document.getElementById("ai").checked;
+    const res = await fetch((ai ? "/api/recommend?q=" : "/api/search?q=") + encodeURIComponent(q));
     if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
     const data = await res.json();
-    status.textContent = `${data.results.length} results in ${Math.round(performance.now() - t0)} ms`;
-    out.innerHTML = data.results.map((m, i) => `
+    const list = ai ? data.movies : data.results;
+    status.textContent = `${list.length} results in ${Math.round(performance.now() - t0)} ms` +
+      (ai && !data.llm_used ? ` (AI unavailable: ${data.error}; showing top search results)` : "");
+    out.innerHTML = list.map((m, i) => `
       <div class="card">
         <div class="rank">${i + 1}</div>
         ${m.poster_path ? `<img src="https://image.tmdb.org/t/p/w154${esc(m.poster_path)}" alt="">` : `<img alt="">`}
         <div>
           <div class="title">${esc(m.title)} (${esc(m.year)})</div>
           <div class="meta">★ ${m.rating?.toFixed(1)} · ${m.vote_count.toLocaleString()} votes · ${m.runtime ?? "?"} min · ${esc(m.genres.join(", "))}</div>
+          ${m.reason ? `<p class="why"><b>Why watch:</b> ${esc(m.reason)}</p>` : ""}
           <div class="meta">match ${m.similarity.toFixed(3)} · score ${m.score.toFixed(3)}</div>
           <p class="overview">${esc(m.overview)}</p>
         </div>

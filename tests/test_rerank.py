@@ -1,0 +1,62 @@
+"""Rerank validation and fallbacks, with the LLM call replaced by fakes."""
+import pytest
+
+from app import rerank as R
+
+CANDIDATES = [
+    {"id": i, "title": f"Movie {i}", "year": 2000 + i, "genres": ["Horror"], "runtime": 90,
+     "rating": 7.0, "overview": "A plot."} for i in range(1, 31)
+]
+
+
+def fake_llm(picks):
+    def call(_msg):
+        if isinstance(picks, Exception):
+            raise picks
+        return R.Picks.model_validate(picks)
+    return call
+
+
+def test_valid_picks_are_returned_in_llm_order(monkeypatch):
+    monkeypatch.setattr(R, "call_llm", fake_llm({"picks": [
+        {"id": 7, "reason": "r7"}, {"id": 3, "reason": "r3"}, {"id": 12, "reason": "r12"},
+        {"id": 1, "reason": "r1"}, {"id": 30, "reason": "r30"}]}))
+    out = R.rerank("q", CANDIDATES)
+    assert out["llm_used"] and [m["id"] for m in out["movies"]] == [7, 3, 12, 1, 30]
+    assert out["movies"][0]["reason"] == "r7"
+
+
+def test_invented_and_duplicate_picks_are_dropped(monkeypatch):
+    monkeypatch.setattr(R, "call_llm", fake_llm({"picks": [
+        {"id": 999, "reason": "not a candidate"}, {"id": 2, "reason": "ok"},
+        {"id": 2, "reason": "dup"}, {"id": 5, "reason": "ok"}]}))
+    out = R.rerank("q", CANDIDATES)
+    assert [m["id"] for m in out["movies"]] == [2, 5]
+
+
+def test_more_than_five_is_capped(monkeypatch):
+    monkeypatch.setattr(R, "call_llm", fake_llm({"picks": [{"id": i, "reason": "x"} for i in range(1, 10)]}))
+    assert len(R.rerank("q", CANDIDATES)["movies"]) == 5
+
+
+@pytest.mark.parametrize("failure", [
+    ValueError("bad json"), RuntimeError("network down"), {"picks": [{"id": 999, "reason": "x"}]},
+])
+def test_failures_fall_back_to_retrieval_order(monkeypatch, failure):
+    monkeypatch.setattr(R, "call_llm", fake_llm(failure))
+    out = R.rerank("q", CANDIDATES)
+    assert not out["llm_used"] and out["error"]
+    assert [m["id"] for m in out["movies"]] == [1, 2, 3, 4, 5]
+    assert all(m["reason"] is None for m in out["movies"])
+
+
+def test_malformed_json_from_provider_is_caught(monkeypatch):
+    def bad(_msg):
+        return R.Picks.model_validate_json("{not json")
+    monkeypatch.setattr(R, "call_llm", bad)
+    assert not R.rerank("q", CANDIDATES)["llm_used"]
+
+
+def test_follow_up_includes_previous_query():
+    msg = R.build_user_message("less gore", CANDIDATES[:1], previous_query="cabin slasher")
+    assert "cabin slasher" in msg and "less gore" in msg and "id=1" in msg
