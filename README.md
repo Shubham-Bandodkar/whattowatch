@@ -21,7 +21,7 @@ This product uses the TMDB API but is not endorsed or certified by TMDB.
 |---|---|---|
 | 0 | Setup | done |
 | 1 | TMDB ingestion | done |
-| 2 | Embeddings + FAISS index | todo |
+| 2 | Embeddings + FAISS index | done |
 | 3 | Retrieval CLI | todo |
 | 4 | LLM rerank + explanations | todo |
 | 5 | Streaming availability | todo |
@@ -61,6 +61,21 @@ python -m scripts.ingest --refresh           # re-fetch everything later to upda
 
 Data lands in `data/movies.db`, table `movies`.
 
+## Phase 2: build the vector index
+
+```bash
+python -m scripts.build_index             # embeds new/changed movies only, rebuilds the index
+python -m scripts.build_index --rebuild   # re-embed everything (e.g. after changing the text format)
+```
+
+- One string per movie: `Title (Year) Tagline Genres: ... Keywords: ... Overview`.
+- Embedded locally with `BAAI/bge-small-en-v1.5` (384 dims, CPU, about 14 minutes for 37k movies).
+  Change it with `EMBEDDING_MODEL` in `.env`.
+- Embeddings are cached in SQLite (`embeddings` table) keyed by a hash of each movie's text, so after
+  `ingest --refresh` only new or changed movies are embedded again.
+- Output: `data/movies.faiss` (exact cosine search), `data/movie_ids.npy` (vector position -> TMDB id),
+  `data/index_meta.json`. Files are written to temp names and swapped in at the end.
+
 ## Tests
 
 ```bash
@@ -76,8 +91,10 @@ app/
   config.py     settings from .env
   db.py         SQLite schema
   tmdb.py       TMDB client (rate limit + retries)
+  embeddings.py local embedding model + movie text format
 scripts/
   ingest.py     Phase 1
+  build_index.py  Phase 2
 tests/
   fake_tmdb.py  offline TMDB stand-in for tests
 data/           generated files (git-ignored)
