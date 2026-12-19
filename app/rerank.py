@@ -15,12 +15,14 @@ from app.llm import call_json
 log = logging.getLogger(__name__)
 TOP_N = 5
 
-SYSTEM_PROMPT = """You help people pick a movie to watch tonight.
-You get what the user is in the mood for and a numbered list of candidate movies.
+SYSTEM_PROMPT = """You help people pick a movie or TV show to watch tonight.
+You get what the user is in the mood for and a list of candidates (movies and/or TV series).
 Choose the 5 candidates that best fit the request, best first.
 
 Rules:
-- Choose ONLY from the candidate list, using each movie's id exactly as given. Never suggest any other movie.
+- Choose ONLY from the candidate list, using each candidate's id exactly as given (ids can be
+  negative). Never suggest anything else.
+- If the user asks for a series/show, pick TV series; if they ask for a movie/film, pick movies.
 - Respect explicit constraints: length ("short" means under about 100 minutes), content ("no gore",
   "family friendly"), language, era, mood. Skip candidates that break them, even popular ones.
 - Prefer a close match on plot and mood over popularity.
@@ -38,6 +40,13 @@ class Picks(BaseModel):
     picks: list[Pick]
 
 
+def _kind(m: dict) -> str:
+    if m.get("media_type") == "tv":
+        seasons = m.get("seasons")
+        return f"TV series, {seasons} season{'s' if seasons != 1 else ''}" if seasons else "TV series"
+    return f"movie, {m['runtime'] or '?'} min"
+
+
 def format_candidates(candidates: list[dict]) -> str:
     """A compact text listing; keeps the prompt small (about 3k tokens for 30 movies)."""
     lines = []
@@ -46,7 +55,7 @@ def format_candidates(candidates: list[dict]) -> str:
         lines.append(
             f"id={m['id']} | {m['title']} ({m['year']}) | {', '.join(m['genres'])} | "
             f"{LANGUAGE_NAMES.get(m.get('language'), m.get('language') or '?')} | "
-            f"{m['runtime'] or '?'} min | rating {m['rating']:.1f} | {overview}"
+            f"{_kind(m)} | rating {m['rating']:.1f} | {overview}"
         )
     return "\n".join(lines)
 

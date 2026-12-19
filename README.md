@@ -168,3 +168,13 @@ data/           generated files (git-ignored)
 the LLM rewrite also sets years ("90s"), max runtime ("short") and genres ("sci-fi", "scary").
 Language, years and runtime are hard filters. Genres only boost films tagged with that genre,
 because TMDB's genre tags are incomplete.
+
+### TV shows
+TV shows live in the same `movies` table with `media_type = 'tv'`, under their negative TMDB id
+(TMDB tv/1396 is stored as -1396) because movie and TV ids overlap. Fetch them with:
+
+    python -m scripts.ingest --tv --min-votes 10 --max-movies 25000
+    python -m scripts.build_index
+
+Words like "series", "show", "web series", "sitcom" or "k-drama" search only TV shows;
+"movie" or "film" searches only movies; otherwise both are searched.

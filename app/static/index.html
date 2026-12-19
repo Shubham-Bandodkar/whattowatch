@@ -80,7 +80,7 @@ async function run(e) {
         ${m.poster_path ? `<img src="https://image.tmdb.org/t/p/w154${esc(m.poster_path)}" alt="">` : `<img alt="">`}
         <div>
           <div class="title">${esc(m.title)} (${esc(m.year)})</div>
-          <div class="meta">★ ${m.rating?.toFixed(1)} · ${m.vote_count.toLocaleString()} votes · ${m.runtime ?? "?"} min · ${esc(m.genres.join(", "))}</div>
+          <div class="meta">★ ${m.rating?.toFixed(1)} · ${m.vote_count.toLocaleString()} votes · ${m.media_type === "tv" ? `<b>TV</b> · ${m.seasons ?? "?"} season${m.seasons === 1 ? "" : "s"}` : `${m.runtime ?? "?"} min`} · ${esc(m.genres.join(", "))}</div>
           ${m.reason ? `<p class="why"><b>Why watch:</b> ${esc(m.reason)}</p>` : ""}
           <div class="meta">match ${m.similarity.toFixed(3)} · score ${m.score.toFixed(3)}</div>
           <p class="overview">${esc(m.overview)}</p>

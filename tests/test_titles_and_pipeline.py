@@ -53,7 +53,7 @@ def test_hindi_word_filters_to_hindi_films_without_llm(monkeypatch):
         raise RuntimeError("no LLM")
     monkeypatch.setattr(query_rewrite, "call_json", boom)
     candidates, debug = recommender.find_candidates("hindi movie alien who comes to earth")
-    assert debug["filters"] == "Hindi, Science Fiction"
+    assert debug["filters"] == "Movies, Hindi, Science Fiction"
     assert candidates and all(m["language"] == "hi" for m in candidates)
     assert "Koi... Mil Gaya" in [m["title"] for m in candidates] or "PK" in [m["title"] for m in candidates]
 
@@ -76,7 +76,27 @@ def test_genre_word_boosts_tagged_films(monkeypatch):
         raise RuntimeError("no LLM")
     monkeypatch.setattr(query_rewrite, "call_json", boom)
     candidates, debug = recommender.find_candidates("hindi movies about science fiction")
-    assert debug["filters"] == "Hindi, Science Fiction"
+    assert debug["filters"] == "Movies, Hindi, Science Fiction"
     top10 = candidates[:10]
     assert all("Science Fiction" in m["genres"] for m in top10)
     assert "Chak De! India" not in [m["title"] for m in candidates[:15]]
+
+
+def test_media_type_words():
+    from app.filters import media_type_in_text as f
+    assert f("korean web series") == "tv"
+    assert f("good tv shows like friends") == "tv"
+    assert f("show me a movie about dogs") == "movie"
+    assert f("show me something funny") is None
+    assert f("father trains his daughters to wrestle") is None
+
+
+def test_series_query_returns_only_tv(monkeypatch):
+    from app import query_rewrite, recommender
+    def boom(*a, **k):
+        raise RuntimeError("no LLM")
+    monkeypatch.setattr(query_rewrite, "call_json", boom)
+    candidates, debug = recommender.find_candidates("crime series about a chemistry teacher who makes drugs")
+    assert debug["filters"].startswith("TV shows")
+    assert candidates and all(m["media_type"] == "tv" and m["id"] < 0 for m in candidates)
+    assert "Breaking Bad" in [m["title"] for m in candidates[:3]]

@@ -1,4 +1,4 @@
-"""Phase 3: query text -> embed -> nearest movies, lightly boosted by popularity and rating."""
+"""Phase 3: query text -> embed -> nearest movies/shows, lightly boosted by popularity and rating."""
 import json
 import math
 import sqlite3
@@ -58,6 +58,8 @@ def _movies_with_scores(by_id: dict[int, float], genres: list[str] | None = None
             "vote_count": r["vote_count"], "runtime": r["runtime"], "overview": r["overview"],
             "genres": movie_genres, "poster_path": r["poster_path"],
             "language": r["original_language"],
+            "media_type": r["media_type"], "tmdb_id": abs(r["id"]),
+            "seasons": r["seasons"], "episodes": r["episodes"],
             "similarity": round(sim, 4),
             "score": round(blended_score(sim, r["vote_count"], r["rating"]) + boost, 4),
         })

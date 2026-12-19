@@ -25,7 +25,8 @@ def main() -> None:
         print(f"(LLM not used: {result['error']}; showing top search results)")
     print()
     for i, m in enumerate(result["movies"], 1):
-        print(f"{i}. {m['title']} ({m['year']})  ★{m['rating']:.1f}  {m['runtime'] or '?'} min")
+        kind = f"TV, {m['seasons'] or '?'} seasons" if m["media_type"] == "tv" else f"{m['runtime'] or '?'} min"
+        print(f"{i}. {m['title']} ({m['year']})  ★{m['rating']:.1f}  {kind}")
         if m["reason"]:
             print(f"   {m['reason']}")
 

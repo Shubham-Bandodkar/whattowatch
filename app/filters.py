@@ -46,15 +46,23 @@ GENRE_WORDS = {
 }
 
 
+# Words that say "TV show" vs "movie". "show me ..." is not a request for a TV show.
+TV_WORDS = {"series", "show", "shows", "tv", "sitcom", "sitcoms", "miniseries", "season", "seasons",
+            "episode", "episodes", "kdrama", "netflix-series"}
+MOVIE_WORDS = {"movie", "movies", "film", "films", "flick", "flicks", "cinema"}
+
+
 class Filters(BaseModel):
     languages: list[str] = []       # TMDB codes, e.g. ["hi"]; empty = any
     year_from: int | None = None
     year_to: int | None = None
     max_runtime: int | None = None  # minutes
     genres: list[str] = []          # TMDB genre names; boosts ranking, never excludes
+    media_type: str | None = None   # "movie" | "tv"; None = both
 
     def is_empty(self) -> bool:
-        return not (self.languages or self.year_from or self.year_to or self.max_runtime)
+        return not (self.languages or self.year_from or self.year_to or self.max_runtime
+                    or self.media_type)
 
     def sql(self) -> tuple[str, list]:
         """WHERE clause + params selecting movies that pass the filters."""
@@ -68,10 +76,14 @@ class Filters(BaseModel):
             where.append("year <= ?"); params.append(self.year_to)
         if self.max_runtime:
             where.append("runtime <= ?"); params.append(self.max_runtime)
+        if self.media_type:
+            where.append("media_type = ?"); params.append(self.media_type)
         return " AND ".join(where) or "1=1", params
 
     def describe(self) -> str:
         parts = []
+        if self.media_type:
+            parts.append("TV shows" if self.media_type == "tv" else "Movies")
         if self.languages:
             parts.append("/".join(LANGUAGE_NAMES.get(c, c) for c in self.languages))
         if self.year_from or self.year_to:
@@ -83,9 +95,22 @@ class Filters(BaseModel):
         return ", ".join(parts)
 
 
+def _normalize(text: str) -> str:
+    t = text.lower().replace("k-drama", "kdrama")
+    return re.sub(r"\bkorean dramas?\b", "kdrama", t)   # "korean drama" means a K-drama series
+
+
 def languages_in_text(text: str) -> list[str]:
-    words = re.findall(r"[a-z]+", text.lower().replace("k-drama", "kdrama"))
+    words = re.findall(r"[a-z]+", _normalize(text))
     return list(dict.fromkeys(code for w in words for code in LANGUAGE_WORDS.get(w, [])))
+
+
+def media_type_in_text(text: str) -> str | None:
+    """'movie' or 'tv' when the words clearly say so; None when they say neither (or both)."""
+    t = re.sub(r"\bshow me\b", " ", _normalize(text).replace("web series", "series"))
+    words = set(re.findall(r"[a-z\-]+", t))
+    tv, movie = bool(words & TV_WORDS), bool(words & MOVIE_WORDS)
+    return "tv" if tv and not movie else "movie" if movie and not tv else None
 
 
 def genres_in_text(text: str) -> list[str]:
@@ -99,5 +124,6 @@ def clean(f: Filters) -> Filters:
     ok_year = lambda y: y if y and 1900 <= y <= 2100 else None
     runtime = f.max_runtime if f.max_runtime and 30 <= f.max_runtime <= 300 else None
     genres = [g for g in f.genres if g in GENRES]
+    media = f.media_type if f.media_type in ("movie", "tv") else None
     return Filters(languages=langs, year_from=ok_year(f.year_from), year_to=ok_year(f.year_to),
-                   max_runtime=runtime, genres=genres)
+                   max_runtime=runtime, genres=genres, media_type=media)

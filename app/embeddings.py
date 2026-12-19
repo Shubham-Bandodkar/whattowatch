@@ -29,6 +29,8 @@ def movie_text(row) -> str:
     moved up a lot (Cabin #26 -> #3, Dangal #24 -> #9).
     """
     parts = []
+    if row["media_type"] == "tv":   # lets "a series about ..." lean towards shows
+        parts.append("TV series.")
     if row["tagline"]:
         parts.append(row["tagline"])
     genres = json.loads(row["genres"] or "[]")

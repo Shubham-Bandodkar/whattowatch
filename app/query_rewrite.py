@@ -8,7 +8,7 @@ import logging
 
 from pydantic import BaseModel
 
-from app.filters import GENRES, LANGUAGE_NAMES, Filters, clean, genres_in_text, languages_in_text
+from app.filters import GENRES, LANGUAGE_NAMES, Filters, clean, genres_in_text, languages_in_text, media_type_in_text
 from app.llm import call_json
 
 log = logging.getLogger(__name__)
@@ -32,7 +32,9 @@ Return:
   max_runtime in minutes: "short" -> 100.
   genres: TMDB genres the user clearly asks for, from: """ + ", ".join(GENRES) + """.
   "sci-fi" or "aliens" -> ["Science Fiction"], "scary" -> ["Horror"], "funny" -> ["Comedy"].
-  Leave empty when only a plot is described.""".replace("{langs}", ", ".join(f"{c}={n}" for c, n in LANGUAGE_NAMES.items()))
+  Leave empty when only a plot is described.
+  media_type: "tv" if they want a TV show/series/web series, "movie" if they want a movie/film,
+  null if they don't say.""".replace("{langs}", ", ".join(f"{c}={n}" for c, n in LANGUAGE_NAMES.items()))
 
 
 class Rewrite(BaseModel):
@@ -53,4 +55,5 @@ def rewrite(query: str) -> Rewrite:
     extra = [c for c in languages_in_text(query) if c not in r.filters.languages]
     r.filters.languages += extra
     r.filters.genres += [g for g in genres_in_text(query) if g not in r.filters.genres]
+    r.filters.media_type = media_type_in_text(query) or r.filters.media_type
     return r

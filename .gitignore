@@ -17,3 +17,6 @@ data/*.faiss
 data/*.npy
 data/*.json
 !data/.gitkeep
+
+# Temporary transfer folder for data files
+data/incoming/

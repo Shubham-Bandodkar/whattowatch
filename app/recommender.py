@@ -27,8 +27,9 @@ def find_candidates(query: str, previous_query: str | None = None) -> tuple[list
     in_found = {m["id"] for m in found}
     extra = get_movies([i for i in title_ids if i not in in_found], full_query, filters.genres)
 
-    # Title matches go first so they always reach the LLM; the rest fill up to 30
-    candidates = (extra + found)[:CANDIDATES]
+    # Title matches always reach the LLM, but are ranked by score like everything else:
+    # one-word titles ("Chemistry", "Wrestlers") match by accident more often than not.
+    candidates = sorted(found[:CANDIDATES - len(extra)] + extra, key=lambda m: m["score"], reverse=True)
     debug = {"search_text": rw.search_text, "suggested_titles": rw.titles, "filters": filters.describe(),
              "title_matches": [m["title"] for m in extra]}
     return candidates, debug
