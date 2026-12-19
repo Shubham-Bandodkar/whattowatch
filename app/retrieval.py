@@ -14,8 +14,8 @@ IDS_PATH = config.DB_PATH.parent / "movie_ids.npy"
 
 # Blend weights. Similarity scores mostly sit between 0.55 and 0.75, so small
 # boosts are enough to lift well-known films over obscure ones without overriding relevance.
-POPULARITY_WEIGHT = 0.10
-RATING_WEIGHT = 0.04
+POPULARITY_WEIGHT = 0.12
+RATING_WEIGHT = 0.05
 POOL_SIZE = 300          # nearest neighbours to re-score before cutting to top_k
 
 

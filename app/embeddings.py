@@ -13,12 +13,22 @@ QUERY_PREFIX = "Represent this sentence for searching relevant passages: " if "b
 @lru_cache(maxsize=1)
 def get_model():
     from sentence_transformers import SentenceTransformer  # slow import, only when needed
-    return SentenceTransformer(MODEL_NAME, device="cpu")
+    try:
+        # Use the downloaded copy without contacting Hugging Face (faster, no rate limits)
+        return SentenceTransformer(MODEL_NAME, device="cpu", local_files_only=True)
+    except Exception:
+        return SentenceTransformer(MODEL_NAME, device="cpu")  # first run: download it
 
 
 def movie_text(row) -> str:
-    """The one string we embed per movie: title, tagline, genres, keywords, overview."""
-    parts = [f"{row['title']} ({row['year']})" if row["year"] else row["title"]]
+    """The one string we embed per movie: tagline, genres, keywords, overview.
+
+    The title is left out on purpose (Phase 3 tuning): users describe plots, not titles, and
+    title words matched too literally ("friends" pulled in "Friend Request" and "#AMFAD: All
+    My Friends Are Dead" above The Cabin in the Woods). Without it, the hard sample queries
+    moved up a lot (Cabin #26 -> #3, Dangal #24 -> #9).
+    """
+    parts = []
     if row["tagline"]:
         parts.append(row["tagline"])
     genres = json.loads(row["genres"] or "[]")

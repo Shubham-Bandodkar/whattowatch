@@ -22,7 +22,7 @@ This product uses the TMDB API but is not endorsed or certified by TMDB.
 | 0 | Setup | done |
 | 1 | TMDB ingestion | done |
 | 2 | Embeddings + FAISS index | done |
-| 3 | Retrieval CLI | todo |
+| 3 | Retrieval CLI | done |
 | 4 | LLM rerank + explanations | todo |
 | 5 | Streaming availability | todo |
 | 6 | Backend API | todo |
@@ -68,7 +68,8 @@ python -m scripts.build_index             # embeds new/changed movies only, rebu
 python -m scripts.build_index --rebuild   # re-embed everything (e.g. after changing the text format)
 ```
 
-- One string per movie: `Title (Year) Tagline Genres: ... Keywords: ... Overview`.
+- One string per movie: `Tagline Genres: ... Keywords: ... Overview`. The title is left out on
+  purpose: title words matched too literally (see Phase 3).
 - Embedded locally with `BAAI/bge-small-en-v1.5` (384 dims, CPU, about 14 minutes for 37k movies).
   Change it with `EMBEDDING_MODEL` in `.env`.
 - Embeddings are cached in SQLite (`embeddings` table) keyed by a hash of each movie's text, so after
@@ -76,7 +77,28 @@ python -m scripts.build_index --rebuild   # re-embed everything (e.g. after chan
 - Output: `data/movies.faiss` (exact cosine search), `data/movie_ids.npy` (vector position -> TMDB id),
   `data/index_meta.json`. Files are written to temp names and swapped in at the end.
 
-## Test UI (preview of Phase 3)
+## Phase 3: retrieval and quality check
+
+```bash
+python -m scripts.search "five friends at a cabin, slasher vibe"   # one query, top 30
+python -m scripts.search                                          # interactive
+python -m scripts.search --eval                                   # score the sample queries
+```
+
+`app/retrieval.py` embeds the query, takes the 300 nearest movies, and re-scores them:
+`score = similarity + 0.12 * popularity + 0.05 * quality`, where popularity is log-scaled vote count
+(0.37 at 50 votes, 1.0 at 40k) and quality is the rating above 6/10. Top 30 go to the LLM in Phase 4.
+
+`scripts/sample_queries.json` holds 12 descriptions with a known right answer. Current result:
+12/12 in the top 30, 11/12 in the top 5, 12/12 in the top 10.
+
+| Change | Cabin in the Woods | Dangal | in top 5 |
+|---|---|---|---|
+| similarity only, title in text | not in top 30 | not in top 30 | 8/12 |
+| + popularity/rating blend | #26 | #24 | 10/12 |
+| + title removed from text, blend 0.12/0.05 | #3 | #9 | 11/12 |
+
+## Test UI
 
 ```bash
 uvicorn app.main:app --port 8000
