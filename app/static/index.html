@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatToWatch (test)</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  h1 { margin-bottom: .25rem; }
+  .sub { color: #666; margin-top: 0; }
+  form { display: flex; gap: .5rem; margin: 1.5rem 0; }
+  textarea { flex: 1; font: inherit; padding: .6rem; border: 1px solid #ccc; border-radius: 6px; min-height: 3rem; }
+  button { font: inherit; padding: 0 1.2rem; border: 0; border-radius: 6px; background: #0d6efd; color: white; cursor: pointer; }
+  button:disabled { background: #8bb4f7; }
+  .examples button { background: #eee; color: #333; padding: .3rem .6rem; margin: 0 .3rem .3rem 0; font-size: .85rem; }
+  .card { display: flex; gap: 1rem; padding: .8rem 0; border-bottom: 1px solid #eee; }
+  .card img { width: 70px; height: 105px; object-fit: cover; border-radius: 4px; background: #ddd; }
+  .rank { font-weight: bold; color: #999; width: 1.8rem; }
+  .title { font-weight: 600; }
+  .meta { color: #666; font-size: .85rem; margin: .2rem 0; }
+  .overview { font-size: .9rem; margin: .3rem 0 0; }
+  .status { color: #666; }
+  footer { margin-top: 2rem; font-size: .8rem; color: #888; }
+</style>
+</head>
+<body>
+<h1>WhatToWatch</h1>
+<p class="sub">Test page: raw search results (top 30) before the AI picks the final 5.</p>
+
+<form id="f">
+  <textarea id="q" placeholder="Describe what you want to watch..." required></textarea>
+  <button id="go">Search</button>
+</form>
+<div class="examples" id="examples"></div>
+<p class="status" id="status"></p>
+<div id="results"></div>
+
+<footer>This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
+
+<script>
+const EXAMPLES = [
+  "five college friends go to a remote place and mysterious things start happening to them, teen slasher vibe",
+  "father trains daughters for a boxing match",
+  "feel-good heist movie with a clever twist",
+  "space survival, astronaut stranded alone",
+  "slow romantic drama set in Paris",
+];
+const ex = document.getElementById("examples");
+EXAMPLES.forEach(t => {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = t.length > 45 ? t.slice(0, 45) + "…" : t;
+  b.onclick = () => { document.getElementById("q").value = t; run(); };
+  ex.appendChild(b);
+});
+
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+async function run(e) {
+  if (e) e.preventDefault();
+  const q = document.getElementById("q").value.trim();
+  if (q.length < 3) return;
+  const btn = document.getElementById("go"), status = document.getElementById("status"), out = document.getElementById("results");
+  btn.disabled = true; status.textContent = "Searching…"; out.innerHTML = "";
+  const t0 = performance.now();
+  try {
+    const res = await fetch("/api/search?q=" + encodeURIComponent(q));
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    const data = await res.json();
+    status.textContent = `${data.results.length} results in ${Math.round(performance.now() - t0)} ms`;
+    out.innerHTML = data.results.map((m, i) => `
+      <div class="card">
+        <div class="rank">${i + 1}</div>
+        ${m.poster_path ? `<img src="https://image.tmdb.org/t/p/w154${esc(m.poster_path)}" alt="">` : `<img alt="">`}
+        <div>
+          <div class="title">${esc(m.title)} (${esc(m.year)})</div>
+          <div class="meta">★ ${m.rating?.toFixed(1)} · ${m.vote_count.toLocaleString()} votes · ${m.runtime ?? "?"} min · ${esc(m.genres.join(", "))}</div>
+          <div class="meta">match ${m.similarity.toFixed(3)} · score ${m.score.toFixed(3)}</div>
+          <p class="overview">${esc(m.overview)}</p>
+        </div>
+      </div>`).join("");
+  } catch (err) {
+    status.textContent = "Error: " + err.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+document.getElementById("f").addEventListener("submit", run);
+</script>
+</body>
+</html>

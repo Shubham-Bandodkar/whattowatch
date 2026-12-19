@@ -76,6 +76,15 @@ python -m scripts.build_index --rebuild   # re-embed everything (e.g. after chan
 - Output: `data/movies.faiss` (exact cosine search), `data/movie_ids.npy` (vector position -> TMDB id),
   `data/index_meta.json`. Files are written to temp names and swapped in at the end.
 
+## Test UI (preview of Phase 3)
+
+```bash
+uvicorn app.main:app --port 8000
+```
+
+Open http://localhost:8000, type a description, and see the top 30 raw matches (no LLM yet)
+with their similarity and blended score. The first start takes ~20 s while the model loads.
+
 ## Tests
 
 ```bash
@@ -95,6 +104,8 @@ app/
 scripts/
   ingest.py     Phase 1
   build_index.py  Phase 2
+app/retrieval.py  query -> top 30 (similarity + popularity/rating blend)
+app/main.py       FastAPI app + test page (app/static/index.html)
 tests/
   fake_tmdb.py  offline TMDB stand-in for tests
 data/           generated files (git-ignored)
