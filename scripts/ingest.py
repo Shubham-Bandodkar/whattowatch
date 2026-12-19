@@ -13,6 +13,7 @@ import argparse
 import datetime as dt
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 from tqdm import tqdm
 
@@ -85,7 +86,18 @@ def skip_reason(d: dict, min_votes: int) -> str | None:
     return None
 
 
-def fetch_details(tmdb: TMDB, conn, min_votes: int, max_movies: int) -> None:
+def fetch_one(tmdb: TMDB, movie_id: int):
+    """Runs in a worker thread. Returns (movie_id, details or None, error or None)."""
+    try:
+        return movie_id, tmdb.get(f"/movie/{movie_id}", append_to_response="keywords", language="en-US"), None
+    except TMDBError as e:
+        if "401" in str(e):
+            raise
+        return movie_id, None, str(e)
+
+
+def fetch_details(tmdb: TMDB, conn, min_votes: int, max_movies: int, workers: int = 8) -> None:
+    """Fetch details for queued ids in parallel (the rate limit still applies), most-voted first."""
     done = conn.execute("SELECT COUNT(*) FROM ingest_queue WHERE status='done'").fetchone()[0]
     remaining = max_movies - done
     if remaining <= 0:
@@ -96,34 +108,35 @@ def fetch_details(tmdb: TMDB, conn, min_votes: int, max_movies: int) -> None:
         "ORDER BY vote_count DESC")]
     bar = tqdm(total=min(remaining, len(ids)), desc="Details (movies)", unit="movie")
     stored = 0
-    for i, movie_id in enumerate(ids):
-        if stored >= remaining:
-            break
-        try:
-            d = tmdb.get(f"/movie/{movie_id}", append_to_response="keywords", language="en-US")
-        except TMDBError as e:
-            if "401" in str(e):
-                raise
-            conn.execute("UPDATE ingest_queue SET status='error', note=? WHERE id=?", (str(e)[:200], movie_id))
-            continue
-        reason = "not found" if d is None else skip_reason(d, min_votes)
-        if reason:
-            conn.execute("UPDATE ingest_queue SET status='skipped', note=? WHERE id=?", (reason, movie_id))
-            conn.execute("DELETE FROM movies WHERE id=?", (movie_id,))  # in case a refresh made it ineligible
-        else:
-            row = parse_movie(d)
-            cols = ", ".join(row)
-            conn.execute(
-                f"INSERT OR REPLACE INTO movies ({cols}, updated_at) "
-                f"VALUES ({', '.join('?' * len(row))}, CURRENT_TIMESTAMP)",
-                list(row.values()),
-            )
-            conn.execute("UPDATE ingest_queue SET status='done', note=NULL WHERE id=?", (movie_id,))
-            stored += 1
-            bar.update(1)
-        if i % 50 == 0:
-            conn.commit()
-    conn.commit()
+    batch_size = 200
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for start in range(0, len(ids), batch_size):
+            if stored >= remaining:
+                break
+            batch = ids[start:start + batch_size]
+            for movie_id, d, error in pool.map(lambda i: fetch_one(tmdb, i), batch):
+                if error:
+                    conn.execute("UPDATE ingest_queue SET status='error', note=? WHERE id=?",
+                                 (error[:200], movie_id))
+                    continue
+                reason = "not found" if d is None else skip_reason(d, min_votes)
+                if reason or stored >= remaining:
+                    if reason:
+                        conn.execute("UPDATE ingest_queue SET status='skipped', note=? WHERE id=?",
+                                     (reason, movie_id))
+                        conn.execute("DELETE FROM movies WHERE id=?", (movie_id,))  # a refresh may make it ineligible
+                    continue
+                row = parse_movie(d)
+                cols = ", ".join(row)
+                conn.execute(
+                    f"INSERT OR REPLACE INTO movies ({cols}, updated_at) "
+                    f"VALUES ({', '.join('?' * len(row))}, CURRENT_TIMESTAMP)",
+                    list(row.values()),
+                )
+                conn.execute("UPDATE ingest_queue SET status='done', note=NULL WHERE id=?", (movie_id,))
+                stored += 1
+                bar.update(1)
+            conn.commit()  # save progress after every batch
     bar.close()
 
 
@@ -144,6 +157,7 @@ def main() -> None:
     p.add_argument("--max-movies", type=int, default=config.MAX_MOVIES)
     p.add_argument("--start-year", type=int, default=1900)
     p.add_argument("--end-year", type=int, default=this_year)
+    p.add_argument("--workers", type=int, default=8, help="parallel requests for the details step")
     p.add_argument("--skip-discover", action="store_true", help="only fetch details for queued ids")
     p.add_argument("--refresh", action="store_true",
                    help="re-run discovery and re-fetch details for every movie (to update data)")
@@ -159,7 +173,7 @@ def main() -> None:
         tmdb = TMDB()
         if not args.skip_discover:
             discover(tmdb, conn, args.min_votes, args.start_year, args.end_year)
-        fetch_details(tmdb, conn, args.min_votes, args.max_movies)
+        fetch_details(tmdb, conn, args.min_votes, args.max_movies, args.workers)
     except TMDBError as e:
         sys.exit(f"Error: {e}")
     except KeyboardInterrupt:

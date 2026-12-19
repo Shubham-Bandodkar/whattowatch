@@ -1,4 +1,5 @@
 """Minimal TMDB API client with rate limiting and retries."""
+import threading
 import time
 
 import requests
@@ -17,27 +18,38 @@ class TMDB:
         if not api_key:
             raise TMDBError("TMDB_API_KEY is missing. Add it to .env (see .env.example).")
         self.base_url = base_url
-        self.session = requests.Session()
-        self.params = {}
+        self.headers, self.params = {}, {}
         # v4 read access tokens are JWTs (start with "eyJ"); v3 keys are short hex strings.
         if api_key.startswith("eyJ"):
-            self.session.headers["Authorization"] = f"Bearer {api_key}"
+            self.headers["Authorization"] = f"Bearer {api_key}"
         else:
             self.params["api_key"] = api_key
         self.min_interval = 1.0 / max(requests_per_second, 1)
-        self._last_call = 0.0
+        self._next_slot = 0.0
+        self._lock = threading.Lock()
+        self._local = threading.local()  # one HTTP session per thread
+
+    def _session(self) -> requests.Session:
+        if not hasattr(self._local, "session"):
+            self._local.session = requests.Session()
+            self._local.session.headers.update(self.headers)
+        return self._local.session
+
+    def _throttle(self) -> None:
+        """Space requests out to at most requests_per_second, across all threads."""
+        with self._lock:
+            now = time.monotonic()
+            slot = max(now, self._next_slot)
+            self._next_slot = slot + self.min_interval
+        if slot > now:
+            time.sleep(slot - now)
 
     def get(self, path: str, max_retries: int = 5, **params) -> dict | None:
         """GET a TMDB endpoint. Returns None on 404. Retries on 429 / 5xx / network errors."""
         for attempt in range(max_retries):
-            # Simple client-side throttle
-            wait = self.min_interval - (time.monotonic() - self._last_call)
-            if wait > 0:
-                time.sleep(wait)
-            self._last_call = time.monotonic()
-
+            self._throttle()
             try:
-                resp = self.session.get(f"{self.base_url}{path}",
+                resp = self._session().get(f"{self.base_url}{path}",
                                         params={**self.params, **params}, timeout=20)
             except requests.RequestException:
                 time.sleep(2 ** attempt)

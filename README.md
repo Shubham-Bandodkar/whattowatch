@@ -54,9 +54,10 @@ python -m scripts.ingest --refresh           # re-fetch everything later to upda
 - Walks TMDB `/discover/movie` year by year (most-voted first), then fetches `/movie/{id}`
   with keywords for each one.
 - Keeps only movies with an overview and at least `MIN_VOTE_COUNT` votes (default 50), no adult titles.
-- Throttled to `TMDB_REQUESTS_PER_SECOND` (default 20, TMDB allows about 50) and retries on 429 / 5xx.
+- Fetches details with 8 parallel workers (`--workers`), throttled overall to `TMDB_REQUESTS_PER_SECOND`
+  (default 20, TMDB allows about 50), and retries on 429 / 5xx.
 - Resumable: progress lives in the database, so Ctrl+C and re-run the same command to continue.
-- A full run of ~40k movies makes ~42k requests, which takes roughly 35-45 minutes at 20 req/s.
+- First full run (Dec 2026, MIN_VOTE_COUNT=50, 30 req/s): 37,434 movies stored, 57 skipped, about 35 minutes.
 
 Data lands in `data/movies.db`, table `movies`.
 
