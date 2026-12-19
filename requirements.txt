@@ -1,0 +1,14 @@
+# Core
+fastapi>=0.115
+uvicorn[standard]>=0.30
+requests>=2.32
+python-dotenv>=1.0
+tqdm>=4.66
+
+# Phase 2-3: local embeddings + vector search
+sentence-transformers>=3.0
+faiss-cpu>=1.8
+numpy>=1.26
+
+# Dev
+pytest>=8.0
