@@ -69,3 +69,4 @@ class RateLimiter:
 
 ai_limiter = RateLimiter(config.AI_SEARCHES_PER_MINUTE, config.AI_SEARCHES_PER_DAY)
 search_limiter = RateLimiter(config.SEARCHES_PER_MINUTE, 0)
+suggest_limiter = RateLimiter(config.SUGGESTIONS_PER_MINUTE, 0)   # one call per pause in typing

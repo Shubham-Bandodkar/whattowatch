@@ -5,6 +5,7 @@ the query (and titles the LLM guesses) against all movie titles, ignoring accent
 punctuation and common transliteration differences ("sh"/"s", "aa"/"a", ...).
 Only titles that exist in our database can come back, so nothing is invented.
 """
+import bisect
 import re
 import sqlite3
 import unicodedata
@@ -149,3 +150,48 @@ def exact_title(query: str, limit: int = 3) -> list[int]:
     found = [i for i in found if usable(i) and votes[i] >= MIN_PREFIX_VOTES]
     found.sort(key=lambda i: (years[i] == year, votes[i]), reverse=True)
     return [ids[i] for i in found[:limit]]
+
+
+SUGGEST_FUZZY_FROM = 4   # characters typed before typo-tolerant matching kicks in
+SUGGEST_FUZZY_SCORE = 88
+
+
+@lru_cache(maxsize=1)
+def _prefix_index() -> tuple[list[str], list[int]]:
+    """Sorted keys for "starts with" lookups: each title, also without a leading "the"/"a",
+    so "dark kn" finds The Dark Knight. ~2 lists of 100k short strings."""
+    _, titles, *_ = _catalog()
+    pairs = []
+    for i, t in enumerate(titles):
+        pairs.append((t, i))
+        for article in ("the ", "a ", "an "):
+            if t.startswith(article):
+                pairs.append((t[len(article):], i))
+    pairs.sort()
+    return [k for k, _ in pairs], [i for _, i in pairs]
+
+
+def suggest(text: str, limit: int = 6) -> list[int]:
+    """Movie ids whose title starts with what was typed, best known first.
+    Falls back to close spellings ("dangl" -> Dangal) when few titles start with it."""
+    text = normalize(text)
+    if len(text) < 2:
+        return []
+    ids, titles, years, votes, _ = _catalog()
+    keys, idx = _prefix_index()
+    start = bisect.bisect_left(keys, text)
+    found: set[int] = set()
+    for k in range(start, len(keys)):
+        if not keys[k].startswith(text):
+            break
+        found.add(idx[k])
+    found = {i for i in found if votes[i] >= MIN_PREFIX_VOTES} or found
+    ranked = sorted(found, key=lambda i: votes[i], reverse=True)
+    if len(ranked) < 2 and len(text) >= SUGGEST_FUZZY_FROM:
+        # Typo: compare with the start of each title, cut to the length typed (+1)
+        starts = [t[:len(text) + 1] for t in titles]
+        close = [(score, votes[i], i) for _, score, i in
+                 process.extract(text, starts, scorer=fuzz.ratio, score_cutoff=SUGGEST_FUZZY_SCORE, limit=30)
+                 if i not in found and votes[i] >= MIN_PREFIX_VOTES]
+        ranked += [i for *_, i in sorted(close, reverse=True)[:3]]
+    return [ids[i] for i in ranked[:limit]]

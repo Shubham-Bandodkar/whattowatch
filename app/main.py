@@ -4,20 +4,21 @@ Phase 6 protections: per-visitor rate limits (app/guard.py), a site-wide daily L
 a disk cache for answers and streaming platforms (app/cache.py), input checks and JSON errors.
 """
 import logging
+import sqlite3
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from app import cache, config
-from app.guard import ai_limiter, client_ip, llm_calls_today, search_limiter
+from app.guard import ai_limiter, client_ip, llm_calls_today, search_limiter, suggest_limiter
 from app.keywords import multiword_keywords
 from app.recommender import SERVICE_POOL, recommend
 from app.retrieval import load_index, release_memory, search
 from app.surprise import MOODS, surprise
 from app.providers import keep_on_services, parse_services, providers, trailer
 from app.tmdb import TMDBError
-from app.titles import exact_title, titles_in_query
+from app.titles import exact_title, suggest, titles_in_query
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("whattowatch")
@@ -33,6 +34,7 @@ def warm_up():
     titles_in_query("warm up")   # builds the title-matching catalog (~2 s) before the first visitor
     multiword_keywords()         # and the TMDB keyword list (~1 s)
     exact_title("warm up")       # and the short titles used for direct title searches
+    suggest("warm up")           # and the "starts with" index for search-box suggestions
 
 
 @app.middleware("http")
@@ -139,3 +141,18 @@ def api_surprise(request: Request, mood: str = Query(..., max_length=20),
     seen = [int(x) for x in (exclude or "").split(",") if x.strip().lstrip("-").isdigit()][-50:]
     movie = surprise(mood, type, lang, parse_services(services), seen)
     return {"mood": MOODS[mood][0], "movie": movie}
+
+
+@app.get("/api/suggest")
+def api_suggest(request: Request, q: str = Query(..., max_length=100)):
+    """Titles starting with what's typed in the search box (no LLM, a few ms)."""
+    suggest_limiter.check(client_ip(request))
+    ids = suggest(q)
+    if not ids:
+        return {"results": []}
+    conn = sqlite3.connect(config.DB_PATH)
+    rows = {r[0]: r for r in conn.execute(
+        f"SELECT id, title, year, media_type, poster_path, rating, vote_count FROM movies WHERE id IN ({','.join('?' * len(ids))})", ids)}
+    conn.close()
+    return {"results": [{"id": i, "tmdb_id": abs(i), "title": rows[i][1], "year": rows[i][2], "media_type": rows[i][3],
+                         "poster_path": rows[i][4], "rating": rows[i][5], "vote_count": rows[i][6]} for i in ids if i in rows]}

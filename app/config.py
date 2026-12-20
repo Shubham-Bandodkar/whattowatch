@@ -36,6 +36,7 @@ DEFAULT_COUNTRY = os.getenv("DEFAULT_COUNTRY", "IN")
 # Phase 6: limits for a public site. 0 turns a limit off.
 CACHE_PATH = ROOT / os.getenv("CACHE_PATH", "data/cache.db")
 AI_SEARCHES_PER_MINUTE = _int("AI_SEARCHES_PER_MINUTE", 10)   # per visitor
+SUGGESTIONS_PER_MINUTE = _int("SUGGESTIONS_PER_MINUTE", 180)   # per visitor, search-box suggestions
 AI_SEARCHES_PER_DAY = _int("AI_SEARCHES_PER_DAY", 100)        # per visitor
 SEARCHES_PER_MINUTE = _int("SEARCHES_PER_MINUTE", 60)         # per visitor, Browse 30 (no LLM)
 LLM_DAILY_CAP = _int("LLM_DAILY_CAP", 2000)                   # LLM calls per day, whole site

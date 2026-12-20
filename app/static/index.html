@@ -80,7 +80,23 @@
     border: 1px solid transparent; border-radius: 20px; padding: 8px;
     box-shadow: 0 20px 60px rgba(0, 0, 0, .45);
   }
-  .search-row { display: flex; gap: 8px; align-items: flex-end; }
+  .search-row { display: flex; gap: 8px; align-items: flex-end; position: relative; }
+  .suggest {
+    position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 20; display: none;
+    background: var(--surface-2, #1c1c26); border: 1px solid var(--line-2); border-radius: 14px; padding: 6px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .55); max-height: 420px; overflow-y: auto;
+  }
+  .suggest.on { display: block; }
+  .suggest .head { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .08em; padding: 6px 10px 4px; }
+  .sg {
+    display: grid; grid-template-columns: 36px 1fr auto; gap: 12px; align-items: center; width: 100%;
+    padding: 6px 10px; border: 0; background: transparent; color: var(--text); text-align: left; border-radius: 10px; cursor: pointer;
+  }
+  .sg:hover, .sg[aria-selected="true"] { background: rgba(255, 122, 69, .12); }
+  .sg img, .sg .noimg { width: 36px; height: 54px; border-radius: 5px; object-fit: cover; background: var(--line); }
+  .sg .t { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sg .s { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .sg .r { font-size: 12px; color: var(--muted); }
   .search textarea {
     flex: 1; resize: none; border: 0; background: transparent; outline: none;
     padding: 12px 12px; min-height: 52px; max-height: 180px; font-size: 16px; line-height: 1.45;
@@ -324,7 +340,9 @@
       </div>
       <div class="search-row">
         <label for="q" class="sr-only" style="position:absolute;left:-9999px">What do you want to watch?</label>
-        <textarea id="q" rows="1" maxlength="500" placeholder="e.g. a slow-burn thriller set in a small town, nothing too gory" required></textarea>
+        <textarea id="q" rows="1" maxlength="500" placeholder="e.g. a slow-burn thriller set in a small town, nothing too gory" required
+          role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false"></textarea>
+        <div class="suggest" id="suggest" role="listbox" aria-label="Matching titles"></div>
         <button class="btn-go" id="go" type="submit">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <span>Find</span>
@@ -428,7 +446,77 @@ EXAMPLES.forEach(([label, text]) => {
 const q = $("q");
 function autosize() { q.style.height = "auto"; q.style.height = Math.min(q.scrollHeight, 180) + "px"; }
 q.addEventListener("input", autosize);
-q.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); run(); } });
+q.addEventListener("keydown", e => {
+  if (suggestKeys(e)) return;
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); hideSuggest(); run(); }
+});
+
+// Search-box suggestions: titles that start with what's typed, with posters.
+// Only for new searches (not when refining), and only for short, title-like text.
+let sgList = [], sgActive = -1, sgTimer = null, sgSeq = 0;
+const sgCache = new Map();
+function hideSuggest() {
+  $("suggest").classList.remove("on"); q.setAttribute("aria-expanded", "false");
+  sgList = []; sgActive = -1;
+}
+function showSuggest(list) {
+  sgList = list; sgActive = -1;
+  if (!list.length || document.activeElement !== q) return hideSuggest();
+  $("suggest").innerHTML = `<div class="head">Titles</div>` + list.map((m, i) => `
+    <button type="button" class="sg" role="option" id="sg-${i}" data-i="${i}" aria-selected="false">
+      ${m.poster_path ? `<img src="${IMG}w92${esc(m.poster_path)}" alt="" loading="lazy">` : `<span class="noimg"></span>`}
+      <span><div class="t">${esc(m.title)}</div><div class="s">${esc(m.year ?? "")} · ${m.media_type === "tv" ? "Show" : "Movie"}</div></span>
+      <span class="r">${m.rating ? `★ ${m.rating.toFixed(1)}` : ""}</span>
+    </button>`).join("");
+  $("suggest").querySelectorAll(".sg img").forEach(img =>
+    img.addEventListener("error", () => img.replaceWith(Object.assign(document.createElement("span"), {className: "noimg"}))));
+  $("suggest").querySelectorAll(".sg").forEach(b => {
+    b.onmousedown = e => e.preventDefault();          // keep focus in the box
+    b.onclick = () => pickSuggestion(sgList[+b.dataset.i]);
+  });
+  $("suggest").classList.add("on"); q.setAttribute("aria-expanded", "true");
+}
+function pickSuggestion(m) {
+  hideSuggest();
+  q.value = m.year ? `${m.title} ${m.year}` : m.title;   // the year picks the right version ("Don 1978")
+  autosize();
+  if (mode !== "ai") setMode("ai");
+  run();
+}
+function suggestKeys(e) {
+  if (!$("suggest").classList.contains("on")) return false;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    // -1 means "nothing selected" (Enter then searches the text as typed)
+    if (e.key === "ArrowDown") sgActive = sgActive + 1 >= sgList.length ? -1 : sgActive + 1;
+    else sgActive = sgActive - 1 < -1 ? sgList.length - 1 : sgActive - 1;
+    $("suggest").querySelectorAll(".sg").forEach((b, i) => b.setAttribute("aria-selected", i === sgActive));
+    if (sgActive >= 0) { q.setAttribute("aria-activedescendant", `sg-${sgActive}`); $(`sg-${sgActive}`).scrollIntoView({block: "nearest"}); }
+    else q.removeAttribute("aria-activedescendant");
+    return true;
+  }
+  if (e.key === "Enter" && !e.shiftKey && sgActive >= 0) { e.preventDefault(); pickSuggestion(sgList[sgActive]); return true; }
+  if (e.key === "Escape") { hideSuggest(); return true; }
+  return false;
+}
+q.addEventListener("input", () => {
+  clearTimeout(sgTimer);
+  const text = q.value.trim();
+  if (previous || text.length < 2 || text.length > 60 || text.includes("\n")) return hideSuggest();
+  const key = text.toLowerCase();
+  if (sgCache.has(key)) return showSuggest(sgCache.get(key));
+  sgTimer = setTimeout(async () => {
+    const seq = ++sgSeq;
+    try {
+      const r = await fetch(`/api/suggest?q=${encodeURIComponent(text)}`);
+      if (!r.ok) return;
+      const list = (await r.json()).results || [];
+      sgCache.set(key, list);
+      if (seq === sgSeq && q.value.trim().toLowerCase() === key) showSuggest(list);
+    } catch {}
+  }, 180);
+});
+q.addEventListener("blur", () => setTimeout(hideSuggest, 120));
 
 // Mode toggle
 function setMode(m) {

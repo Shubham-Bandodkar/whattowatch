@@ -172,3 +172,12 @@ def test_surprise_does_not_repeat_excluded_titles():
         assert m["id"] not in seen
         seen.append(m["id"])
     assert len(seen) >= 3
+
+
+# Search-box suggestions
+def test_suggestions_start_with_typed_text_and_forgive_typos():
+    from app.titles import suggest
+    assert titles(suggest("harry"))[0].startswith("Harry Potter")
+    assert titles(suggest("dark kn"))[0] == "The Dark Knight"      # leading "The" is optional
+    assert titles(suggest("dangl"))[0] == "Dangal"                  # typo
+    assert suggest("x") == [] and len(suggest("the")) <= 6
