@@ -148,3 +148,27 @@ def test_title_search_skips_the_llm(monkeypatch):
     monkeypatch.setattr(recommender, "rerank", boom)
     r = recommender.recommend("kal ho na ho")
     assert r["title_search"] and r["movies"][0]["title"] == "Kal Ho Naa Ho"
+
+
+# Surprise me: random well-rated titles for a mood, from the real database
+def test_surprise_fits_mood_and_filters():
+    import json
+    from app.surprise import surprise
+    for _ in range(5):
+        m = surprise("laugh", "movie", "hi")
+        assert m and m["media_type"] == "movie" and m["language"] == "hi" and "Comedy" in m["genres"]
+        assert "Horror" not in m["genres"]
+    m = surprise("scared", "any", "any")
+    assert m["rating"] >= 7.0 and m["vote_count"] >= 300 and "Horror" in m["genres"]
+
+
+def test_surprise_does_not_repeat_excluded_titles():
+    from app.surprise import surprise
+    seen = []
+    for _ in range(8):
+        m = surprise("scared", "any", "hi", exclude=seen)
+        if m is None:
+            break
+        assert m["id"] not in seen
+        seen.append(m["id"])
+    assert len(seen) >= 3

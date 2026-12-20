@@ -244,6 +244,22 @@
   .sheet .overview { -webkit-line-clamp: unset; }
   .close { position: absolute; top: 12px; right: 12px; z-index: 2; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line-2); background: rgba(10,10,15,.6); cursor: pointer; font-size: 18px; line-height: 1; }
 
+  .surprise-btn { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 7px 14px; font-size: 13px; cursor: pointer; }
+  .surprise-btn:hover { color: var(--text); border-color: var(--line-2); }
+  .foot-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .sp-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
+  .sp-panel h3 { margin: 0 0 10px; font-size: 16px; }
+  .sp-moods { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sp-moods button, .sp-opts button {
+    border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer;
+    padding: 7px 13px; border-radius: 999px; font-size: 13px; transition: background .15s, color .15s, border-color .15s;
+  }
+  .sp-moods button:hover, .sp-opts button:hover { color: var(--text); border-color: var(--line-2); }
+  .sp-moods button[aria-pressed="true"], .sp-opts button[aria-pressed="true"] { color: var(--text); background: rgba(255, 122, 69, .14); border-color: rgba(255, 122, 69, .5); }
+  .sp-opts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: 12px; color: var(--dim); align-items: center; }
+  .sp-opts span { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .sp-opts button { padding: 4px 11px; font-size: 12px; }
+  .sp-again { margin-top: 14px; display: flex; justify-content: center; }
   .foot-actions { display: flex; gap: 8px; align-items: center; margin-left: auto; }
   .trailer-btn { color: var(--text); border-color: rgba(255, 122, 69, .5); background: rgba(255, 122, 69, .12); }
   .trailer-btn:hover { background: rgba(255, 122, 69, .22); border-color: rgba(255, 122, 69, .8); }
@@ -315,9 +331,12 @@
         </button>
       </div>
       <div class="search-foot">
-        <div class="seg" role="group" aria-label="Result type">
-          <button type="button" id="mode-ai" aria-pressed="true" title="AI picks the best 5 and says why">✦ Top 5 picks</button>
-          <button type="button" id="mode-all" aria-pressed="false" title="The raw top 30 matches">Browse 30</button>
+        <div class="foot-left">
+          <div class="seg" role="group" aria-label="Result type">
+            <button type="button" id="mode-ai" aria-pressed="true" title="AI picks the best 5 and says why">✦ Top 5 picks</button>
+            <button type="button" id="mode-all" aria-pressed="false" title="The raw top 30 matches">Browse 30</button>
+          </div>
+          <button type="button" class="surprise-btn" id="surprise-open" title="One random, well-rated pick for a mood">🎲 Surprise me</button>
         </div>
         <span class="hint"><kbd>Enter</kbd> to search · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line</span>
       </div>
@@ -383,11 +402,16 @@ APPS.forEach(([key, name]) => {
   b.onclick = () => {
     myApps = myApps.includes(key) ? myApps.filter(a => a !== key) : [...myApps, key];
     renderApps();
-    if (q.value.trim().length >= 3 && lastList.length) run();
+    appsChanged();
   };
   $("apps").insertBefore(b, $("apps-clear"));
 });
-$("apps-clear").onclick = () => { myApps = []; renderApps(); if (q.value.trim().length >= 3 && lastList.length) run(); };
+$("apps-clear").onclick = () => { myApps = []; renderApps(); appsChanged(); };
+let showingSurprise = false;
+function appsChanged() {   // re-run whatever is on screen with the new apps
+  if (showingSurprise) { if (sp.mood) { sp.seen = []; surpriseMe(); } }
+  else if (q.value.trim().length >= 3 && lastList.length) run();
+}
 const appsParam = () => myApps.length ? `&services=${myApps.join(",")}` : "";
 const appNames = () => myApps.map(a => APPS.find(([k]) => k === a)[1]).join(", ");
 renderApps();
@@ -481,7 +505,7 @@ function bindHearts(list, root = document) {
   });
 }
 function openWatchlist() {
-  showingWatchlist = true;
+  showingWatchlist = true; showingSurprise = false;
   if (inflight) inflight.abort();
   document.body.classList.add("has-results");
   $("notice").innerHTML = "";
@@ -495,6 +519,69 @@ function openWatchlist() {
 }
 $("wl-open").onclick = openWatchlist;
 saveWatchlist();
+
+// Surprise me: pick a mood, get one random well-rated title (no AI, instant)
+const MOODS = [["laugh", "😂 Make me laugh"], ["feelgood", "🌈 Feel-good"], ["romance", "💕 Romantic"],
+               ["cry", "😢 A good cry"], ["thrill", "😰 Edge of my seat"], ["scared", "👻 Scare me"],
+               ["mind", "🤯 Mind-bending"], ["action", "💥 Pure adrenaline"], ["true", "📜 True story"]];
+const SP_TYPES = [["any", "Either"], ["movie", "Movie"], ["tv", "Show"]];
+const SP_LANGS = [["any", "Any language"], ["hi", "Hindi"], ["en", "English"], ["ko", "Korean"]];
+const sp = {mood: null, type: "any", lang: "any", seen: []};
+try { Object.assign(sp, JSON.parse(localStorage.getItem("plotline.surprise") || "{}"), {mood: null, seen: []}); } catch {}
+const spButtons = (list, key) => list.map(([v, label]) =>
+  `<button type="button" data-k="${key}" data-v="${v}" aria-pressed="${sp[key] === v}">${label}</button>`).join("");
+function renderSurprisePanel() {
+  $("status").innerHTML = `<div class="sp-panel">
+    <h3>${sp.mood ? "Your surprise" : "What are you in the mood for?"}</h3>
+    <div class="sp-moods">${spButtons(MOODS, "mood")}</div>
+    <div class="sp-opts"><span>${spButtons(SP_TYPES, "type")}</span><span>${spButtons(SP_LANGS, "lang")}</span></div>
+  </div>`;
+  $("status").querySelectorAll(".sp-panel button").forEach(b => b.onclick = () => {
+    sp[b.dataset.k] = b.dataset.v;
+    if (b.dataset.k !== "mood") sp.seen = [];
+    try { localStorage.setItem("plotline.surprise", JSON.stringify({type: sp.type, lang: sp.lang})); } catch {}
+    renderSurprisePanel();
+    if (sp.mood) surpriseMe();
+  });
+}
+function openSurprise() {
+  if (inflight) inflight.abort();
+  showingWatchlist = false; showingSurprise = true;
+  document.body.classList.add("has-results");
+  $("notice").innerHTML = ""; $("results").innerHTML = "";
+  renderSurprisePanel();
+}
+async function surpriseMe() {
+  if (inflight) inflight.abort();
+  inflight = new AbortController();
+  $("results").innerHTML = `<p class="loading-msg"><span class="dot"></span>Rolling the dice…</p>`;
+  const url = `/api/surprise?mood=${sp.mood}&type=${sp.type}&lang=${sp.lang}${appsParam()}&exclude=${sp.seen.slice(-50).join(",")}`;
+  try {
+    const res = await fetch(url, {signal: inflight.signal});
+    if (!res.ok) {
+      let detail = res.statusText;
+      try { detail = (await res.json()).detail || detail; } catch {}
+      renderMessage(res.status === 429 ? "⏳" : "⚠️", res.status === 429 ? "Slow down a little" : "Something went wrong", String(detail), surpriseMe);
+      return;
+    }
+    const data = await res.json();
+    if (!data.movie) {
+      const seenSome = sp.seen.length > 0;
+      renderMessage("🎲", seenSome ? "That's everything for this mood" : "Nothing fits that combination",
+        seenSome ? "You've seen all our picks for these choices. Try another mood or language." :
+        myApps.length ? `Nothing for this mood on ${appNames()}. Try another app, language or mood.` : "Try another mood or language.");
+      sp.seen = [];
+      return;
+    }
+    sp.seen.push(data.movie.id);
+    renderPicks([data.movie]);
+    $("results").insertAdjacentHTML("beforeend", `<div class="sp-again"><button type="button" class="link-btn trailer-btn" id="sp-again">🎲 Another one</button></div>`);
+    $("sp-again").onclick = surpriseMe;
+  } catch (err) {
+    if (err.name !== "AbortError") renderMessage("⚠️", "Something went wrong", err.message || "The server didn't answer.", surpriseMe);
+  }
+}
+$("surprise-open").onclick = openSurprise;
 
 // Trailers: a button appears only when TMDB has one; it plays here, in a pop-up
 function loadTrailer(m, el) {
@@ -548,7 +635,7 @@ function renderPicks(list) {
       ${heartBtn(m, i)}
       ${poster(m)}
       <div class="pick-body">
-        <div class="rank">${m.match === "saved" ? "Saved" : m.match === "title" ? "Title match" : m.match === "similar" ? `Similar · ${i + 1 - firstSimilar}` : `No. ${i + 1}`}</div>
+        <div class="rank">${m.match === "surprise" ? "🎲 Surprise pick" : m.match === "saved" ? "Saved" : m.match === "title" ? "Title match" : m.match === "similar" ? `Similar · ${i + 1 - firstSimilar}` : `No. ${i + 1}`}</div>
         <h2>${esc(m.title)} <span class="yr">${m.year ? `(${esc(m.year)})` : ""}</span></h2>
         ${metaTags(m)}
         ${m.reason ? `<p class="why"><b>${m.match === "loose" ? "How it's related" : "Why you'll like it"}</b>${esc(m.reason)}</p>` : ""}
@@ -620,7 +707,7 @@ function renderLoading() {
 function renderMessage(icon, title, text, retry) {
   $("results").innerHTML = `<div class="empty"><div class="ic">${icon}</div><h3>${esc(title)}</h3><p>${esc(text)}</p>
     ${retry ? `<button class="link-btn" id="retry">Try again</button>` : ""}</div>`;
-  if (retry) $("retry").onclick = run;
+  if (retry) $("retry").onclick = typeof retry === "function" ? retry : run;
 }
 
 function renderDebug(data) {
@@ -640,7 +727,7 @@ async function run() {
   if (inflight) inflight.abort();
   inflight = new AbortController();
   const ai = mode === "ai";
-  showingWatchlist = false;
+  showingWatchlist = false; showingSurprise = false;
   document.body.classList.add("has-results");
   $("go").disabled = true;
   renderLoading();
