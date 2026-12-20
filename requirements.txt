@@ -9,9 +9,10 @@ tqdm>=4.66
 anthropic>=2.0
 pydantic>=2.0
 
-# Phase 2-3: local embeddings + vector search
-sentence-transformers>=3.0
-faiss-cpu>=1.8
+# Phase 2-3: local embeddings (BAAI/bge-small-en-v1.5 via ONNX Runtime, no torch) + numpy search
+onnxruntime>=1.18
+tokenizers>=0.19,<1.0   # 1.0 changed the API (no encode_batch)
+huggingface_hub>=0.23
 numpy>=1.26
 rapidfuzz>=3.0
 

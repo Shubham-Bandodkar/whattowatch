@@ -1,0 +1,6 @@
+{
+  "model": "BAAI/bge-small-en-v1.5",
+  "count": 56820,
+  "dim": 384,
+  "built_at": "2026-12-19T16:43:43+00:00"
+}

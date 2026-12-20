@@ -1,0 +1,22 @@
+# Render Blueprint: New > Blueprint in the Render dashboard, pick this repo.
+services:
+  - type: web
+    name: whattowatch
+    runtime: docker
+    plan: free             # change to a paid plan in the dashboard to avoid sleeping when idle
+    region: singapore      # closest Render region to India
+    healthCheckPath: /api/health
+    autoDeploy: true       # redeploy on every push to main
+    envVars:
+      - key: LLM_PROVIDER
+        value: openai_compatible
+      - key: LLM_MODEL
+        value: openai/gpt-oss-120b
+      - key: LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_API_KEY
+        sync: false        # Render asks you for the value (your Groq key); never commit it
+      - key: TMDB_API_KEY
+        sync: false        # needed from Phase 5 (streaming platforms)
+      - key: DEFAULT_COUNTRY
+        value: IN

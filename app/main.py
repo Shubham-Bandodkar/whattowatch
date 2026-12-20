@@ -16,6 +16,11 @@ def warm_up():
     search("warm up", top_k=1)  # loads the embedding model so the first real search is fast
 
 
+@app.get("/api/health")
+def health():
+    return {"ok": True}
+
+
 @app.get("/")
 def home():
     return FileResponse(STATIC / "index.html")

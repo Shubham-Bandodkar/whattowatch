@@ -10,7 +10,7 @@ This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 1. **Ingest** movie metadata from the TMDB API into SQLite.
 2. **Embed** each movie (title, tagline, genres, keywords, overview) with a local
-   sentence-transformers model and store vectors in a FAISS index.
+   embedding model (bge-small via ONNX Runtime) and store the vectors as a numpy matrix.
 3. **Retrieve** the 30 nearest movies to the user's description, lightly boosted by popularity and rating.
 4. **Rerank** with one small LLM call that picks the best 5 from those 30 only and writes a reason for each.
 5. **Streaming**: look up TMDB watch providers for the user's country (default India), cached in SQLite.
@@ -21,7 +21,7 @@ This product uses the TMDB API but is not endorsed or certified by TMDB.
 |---|---|---|
 | 0 | Setup | done |
 | 1 | TMDB ingestion | done |
-| 2 | Embeddings + FAISS index | done |
+| 2 | Embeddings + vector index | done |
 | 3 | Retrieval CLI | done |
 | 4 | LLM rerank + explanations | done (needs your API key to run) |
 | 5 | Streaming availability | todo |
@@ -74,8 +74,10 @@ python -m scripts.build_index --rebuild   # re-embed everything (e.g. after chan
   Change it with `EMBEDDING_MODEL` in `.env`.
 - Embeddings are cached in SQLite (`embeddings` table) keyed by a hash of each movie's text, so after
   `ingest --refresh` only new or changed movies are embedded again.
-- Output: `data/movies.faiss` (exact cosine search), `data/movie_ids.npy` (vector position -> TMDB id),
-  `data/index_meta.json`. Files are written to temp names and swapped in at the end.
+- Output: `data/vectors.npy` (float16, one row per title; search is a plain dot product),
+  `data/movie_ids.npy` (vector position -> id), `data/index_meta.json`.
+- The model runs through ONNX Runtime, not torch: identical vectors, ~420 MB total app memory
+  instead of 1.2 GB. (FAISS was dropped too: numpy searches 57k vectors in ~50 ms.) Files are written to temp names and swapped in at the end.
 
 ## Phase 3: retrieval and quality check
 
@@ -178,3 +180,18 @@ TV shows live in the same `movies` table with `media_type = 'tv'`, under their n
 
 Words like "series", "show", "web series", "sitcom" or "k-drama" search only TV shows;
 "movie" or "film" searches only movies; otherwise both are searched.
+
+## Deploying (Render + your own domain)
+
+The app runs as one Docker container: `Dockerfile` installs the small runtime, downloads the
+embedding model at build time and copies in `deploy/data/` (titles + vectors, ~78 MB, committed to
+git). The full `data/` folder stays local and git-ignored.
+
+After a data refresh (`ingest` + `build_index`), update the deploy copy and push:
+
+    python -m scripts.export_deploy_data
+    git add deploy/data && git commit -m "Refresh data" && git push
+
+`render.yaml` describes the Render service (Docker, Singapore region, health check, env vars).
+Secrets (`LLM_API_KEY`, `TMDB_API_KEY`) are entered in the Render dashboard, never committed.
+

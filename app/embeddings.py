@@ -1,4 +1,9 @@
-"""Local sentence-transformers model, shared by the index builder and retrieval."""
+"""The local embedding model (BAAI/bge-small-en-v1.5), shared by the index builder and retrieval.
+
+It runs through ONNX Runtime instead of torch: the same model file and the same vectors
+(cosine 1.0000 against sentence-transformers), but about 1 GB less memory and a much
+smaller install, so the app fits on small, cheap servers.
+"""
 import json
 import os
 from functools import lru_cache
@@ -8,16 +13,41 @@ import numpy as np
 MODEL_NAME = os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
 # bge models retrieve better when the *query* (not the documents) gets this prefix
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: " if "bge" in MODEL_NAME else ""
+MAX_TOKENS = 512
 
 
 @lru_cache(maxsize=1)
 def get_model():
-    from sentence_transformers import SentenceTransformer  # slow import, only when needed
-    try:
-        # Use the downloaded copy without contacting Hugging Face (faster, no rate limits)
-        return SentenceTransformer(MODEL_NAME, device="cpu", local_files_only=True)
-    except Exception:
-        return SentenceTransformer(MODEL_NAME, device="cpu")  # first run: download it
+    """(tokenizer, onnx session). Downloaded from Hugging Face once, then read from the local cache."""
+    import onnxruntime as ort
+    from huggingface_hub import hf_hub_download
+    from tokenizers import Tokenizer
+
+    def download(name):
+        try:
+            return hf_hub_download(MODEL_NAME, name, local_files_only=True)  # no network if cached
+        except Exception:
+            return hf_hub_download(MODEL_NAME, name)
+
+    tokenizer = Tokenizer.from_file(download("tokenizer.json"))
+    tokenizer.enable_truncation(MAX_TOKENS)
+    tokenizer.enable_padding()
+    options = ort.SessionOptions()
+    options.log_severity_level = 3
+    options.enable_cpu_mem_arena = False   # frees memory between queries (the app runs in ~512 MB)
+    session = ort.InferenceSession(download("onnx/model.onnx"), options, providers=["CPUExecutionProvider"])
+    return tokenizer, session
+
+
+def _encode(texts: list[str]) -> np.ndarray:
+    tokenizer, session = get_model()
+    encoded = tokenizer.encode_batch(texts)
+    ids = np.array([e.ids for e in encoded], dtype=np.int64)
+    mask = np.array([e.attention_mask for e in encoded], dtype=np.int64)
+    out = session.run(None, {"input_ids": ids, "attention_mask": mask,
+                             "token_type_ids": np.zeros_like(ids)})[0]
+    cls = out[:, 0]                                   # bge uses the [CLS] token as the sentence vector
+    return (cls / np.linalg.norm(cls, axis=1, keepdims=True)).astype("float32")
 
 
 def movie_text(row) -> str:
@@ -44,10 +74,11 @@ def movie_text(row) -> str:
 
 
 def embed_documents(texts: list[str], batch_size: int = 64, show_progress: bool = True) -> np.ndarray:
-    return get_model().encode(texts, batch_size=batch_size, normalize_embeddings=True,
-                              show_progress_bar=show_progress, convert_to_numpy=True).astype("float32")
+    from tqdm import tqdm
+    batches = range(0, len(texts), batch_size)
+    return np.vstack([_encode(texts[i:i + batch_size])
+                      for i in tqdm(batches, desc="Batches", disable=not show_progress)])
 
 
 def embed_query(text: str) -> np.ndarray:
-    return get_model().encode([QUERY_PREFIX + text], normalize_embeddings=True,
-                              convert_to_numpy=True).astype("float32")
+    return _encode([QUERY_PREFIX + text])

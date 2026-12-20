@@ -3,7 +3,6 @@ import hashlib
 import json
 import sys
 
-import faiss
 import numpy as np
 
 from app.db import connect
@@ -29,7 +28,7 @@ def add_movie(conn, mid, title, overview):
 def test_index_is_incremental(tmp_path, monkeypatch):
     db = tmp_path / "movies.db"
     monkeypatch.setattr(build_index.config, "DB_PATH", db)
-    for name in ("INDEX_PATH", "IDS_PATH", "META_PATH"):
+    for name in ("VECTORS_PATH", "IDS_PATH", "META_PATH"):
         monkeypatch.setattr(build_index, name, tmp_path / getattr(build_index, name).name)
     monkeypatch.setattr(build_index, "embed_documents", fake_embed)
     monkeypatch.setattr(sys, "argv", ["build_index"])
@@ -41,9 +40,9 @@ def test_index_is_incremental(tmp_path, monkeypatch):
     calls.clear()
     build_index.main()
     assert calls == [3]
-    index = faiss.read_index(str(build_index.INDEX_PATH))
+    vectors = np.load(build_index.VECTORS_PATH)
     ids = np.load(build_index.IDS_PATH)
-    assert index.ntotal == 3 and list(ids) == [1, 2, 3]
+    assert vectors.shape == (3, 8) and list(ids) == [1, 2, 3]
 
     # Re-run with no changes: nothing re-embedded
     calls.clear()
