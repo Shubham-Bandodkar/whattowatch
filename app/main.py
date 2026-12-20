@@ -20,7 +20,7 @@ from app.titles import titles_in_query
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("whattowatch")
 
-app = FastAPI(title="WhatToWatch")
+app = FastAPI(title="Plotline")
 STATIC = config.ROOT / "app" / "static"
 
 

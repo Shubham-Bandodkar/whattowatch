@@ -1,4 +1,6 @@
-# WhatToWatch
+# Plotline (plotline.co.in)
+
+The repo and Render service are still called `whattowatch`; only the name visitors see changed.
 
 Describe what you feel like watching in plain words ("five college friends go somewhere
 remote and mysterious things start happening, teen slasher vibe") and get the 5 best-matching
