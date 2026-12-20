@@ -230,6 +230,13 @@
   .sheet .overview { -webkit-line-clamp: unset; }
   .close { position: absolute; top: 12px; right: 12px; z-index: 2; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line-2); background: rgba(10,10,15,.6); cursor: pointer; font-size: 18px; line-height: 1; }
 
+  .foot-actions { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+  .trailer-btn { color: var(--text); border-color: rgba(255, 122, 69, .5); background: rgba(255, 122, 69, .12); }
+  .trailer-btn:hover { background: rgba(255, 122, 69, .22); border-color: rgba(255, 122, 69, .8); }
+  #trailer { max-width: 960px; }
+  .player { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 16px; overflow: hidden; border: 1px solid var(--line-2); }
+  .player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+
   footer { margin: 64px 0 28px; padding-top: 20px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; color: var(--dim); font-size: 12px; }
 
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
@@ -318,6 +325,10 @@
 </div>
 
 <dialog id="detail"><div class="sheet" id="detail-body"></div></dialog>
+<dialog id="trailer" aria-label="Trailer">
+  <button class="close" aria-label="Close trailer" id="trailer-close">×</button>
+  <div class="player" id="player"></div>
+</dialog>
 
 <script>
 const EXAMPLES = [
@@ -421,6 +432,31 @@ const titleId = m => `${m.media_type}-${m.tmdb_id ?? Math.abs(m.id)}`;
 
 // Streaming platforms (loaded per title; hidden if unavailable)
 const provCache = new Map();
+// Trailers: a button appears only when TMDB has one; it plays here, in a pop-up
+function loadTrailer(m, el) {
+  fetch(`/api/trailer?id=${m.tmdb_id ?? Math.abs(m.id)}&type=${m.media_type || "movie"}`)
+    .then(r => r.ok ? r.json() : null).then(t => {
+      if (!t?.key) return;
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "link-btn trailer-btn"; b.textContent = "▶ Trailer";
+      b.onclick = () => openTrailer(t.key, m.title);
+      el.replaceChildren(b);
+    }).catch(() => {});
+}
+function openTrailer(key, title) {
+  if ($("detail").open) $("detail").close();
+  const f = document.createElement("iframe");
+  f.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(key)}?autoplay=1&rel=0`;
+  f.title = `${title} trailer`;
+  f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+  f.allowFullscreen = true;
+  $("player").replaceChildren(f);
+  $("trailer").showModal();
+}
+$("trailer").addEventListener("close", () => $("player").replaceChildren());   // stops the video
+$("trailer").addEventListener("click", e => { if (e.target === $("trailer")) $("trailer").close(); });
+$("trailer-close").onclick = () => $("trailer").close();
+
 function loadProviders(m, el) {
   const key = titleId(m);
   if (!provCache.has(key)) {
@@ -454,11 +490,13 @@ function renderPicks(list) {
         <p class="overview">${esc(m.overview)}</p>
         <div class="pick-foot">
           <div class="providers" data-i="${i}"></div>
-          <a class="link-btn" href="${tmdbUrl(m)}" target="_blank" rel="noopener">More on TMDB ↗</a>
+          <div class="foot-actions"><span class="trailer-slot" data-i="${i}"></span>
+            <a class="link-btn" href="${tmdbUrl(m)}" target="_blank" rel="noopener">More on TMDB ↗</a></div>
         </div>
       </div>
     </article>`).join("")}</div>`;
   document.querySelectorAll(".pick .providers").forEach(el => loadProviders(list[+el.dataset.i], el));
+  document.querySelectorAll(".pick .trailer-slot").forEach(el => loadTrailer(list[+el.dataset.i], el));
 }
 
 function renderGrid(list) {
@@ -484,9 +522,11 @@ function openDetail(m) {
       ${m.reason ? `<p class="why"><b>Why you'll like it</b>${esc(m.reason)}</p>` : ""}
       <p class="overview">${esc(m.overview)}</p>
       <div class="pick-foot"><div class="providers" id="detail-prov"></div>
-        <a class="link-btn" href="${tmdbUrl(m)}" target="_blank" rel="noopener">More on TMDB ↗</a></div>
+        <div class="foot-actions"><span class="trailer-slot" id="detail-trailer"></span>
+          <a class="link-btn" href="${tmdbUrl(m)}" target="_blank" rel="noopener">More on TMDB ↗</a></div></div>
     </div>`;
   loadProviders(m, $("detail-prov"));
+  loadTrailer(m, $("detail-trailer"));
   $("detail").showModal();
 }
 $("detail").addEventListener("click", e => { if (e.target === $("detail")) $("detail").close(); });

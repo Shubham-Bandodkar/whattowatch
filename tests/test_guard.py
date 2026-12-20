@@ -90,3 +90,20 @@ def test_apps_filter_keeps_only_titles_on_those_apps(monkeypatch):
     assert [m["tmdb_id"] for m in kept] == [1, 3] and kept[1]["on_services"] == ["netflix"]
     assert [m["tmdb_id"] for m in providers.keep_on_services(movies, ["prime", "hotstar"], 10)] == [2, 3]
     assert providers.keep_on_services(movies, [], 2) == movies[:2]   # no apps chosen: no filter
+
+
+def test_trailer_prefers_official_trailer_and_is_cached(monkeypatch):
+    from app import providers
+    calls = []
+    class FakeTMDB:
+        def get(self, path, max_retries=5):
+            calls.append(path)
+            return {"results": [
+                {"site": "YouTube", "type": "Clip", "official": True, "iso_639_1": "en", "key": "clip"},
+                {"site": "YouTube", "type": "Teaser", "official": True, "iso_639_1": "en", "key": "teaser"},
+                {"site": "YouTube", "type": "Trailer", "official": False, "iso_639_1": "en", "key": "fan"},
+                {"site": "YouTube", "type": "Trailer", "official": True, "iso_639_1": "hi", "key": "best"},
+                {"site": "Vimeo", "type": "Trailer", "official": True, "iso_639_1": "en", "key": "vimeo"}]}
+    monkeypatch.setattr(providers, "_tmdb", FakeTMDB())
+    assert providers.trailer(1, "movie")["key"] == "best"
+    assert providers.trailer(1, "movie")["key"] == "best" and len(calls) == 1

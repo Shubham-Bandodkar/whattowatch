@@ -79,3 +79,25 @@ def keep_on_services(movies: list[dict], services: list[str], limit: int) -> lis
     with ThreadPoolExecutor(LOOKUP_THREADS) as pool:
         found = list(pool.map(lambda m: streams_on(m, services), movies))
     return [{**m, "on_services": on} for m, on in zip(movies, found) if on][:limit]
+
+
+TRAILER_CACHE_DAYS = 7
+TYPE_ORDER = {"Trailer": 0, "Teaser": 1}
+LANG_ORDER = {"en": 0, "hi": 1}
+
+
+def trailer(tmdb_id: int, media_type: str) -> dict:
+    """The best YouTube trailer for a title: {"key": <YouTube id>, "name": ...}, or {"key": None}.
+    Prefers official trailers, then teasers; English or Hindi first. Saved for a week."""
+    cache_key = f"trailer:{media_type}:{tmdb_id}"
+    saved = cache.get(cache_key)
+    if saved is not None:
+        return saved
+    data = _tmdb_client().get(f"/{media_type}/{tmdb_id}/videos", max_retries=2) or {}
+    videos = [v for v in data.get("results") or []
+              if v.get("site") == "YouTube" and v.get("type") in TYPE_ORDER and v.get("key")]
+    videos.sort(key=lambda v: (TYPE_ORDER[v["type"]], not v.get("official"),
+                               LANG_ORDER.get(v.get("iso_639_1"), 2), v.get("published_at") or ""))
+    result = {"key": videos[0]["key"], "name": videos[0].get("name")} if videos else {"key": None}
+    cache.put(cache_key, result, TRAILER_CACHE_DAYS * 86400)
+    return result

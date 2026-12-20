@@ -14,7 +14,7 @@ from app.guard import ai_limiter, client_ip, llm_calls_today, search_limiter
 from app.keywords import multiword_keywords
 from app.recommender import SERVICE_POOL, recommend
 from app.retrieval import load_index, release_memory, search
-from app.providers import keep_on_services, parse_services, providers
+from app.providers import keep_on_services, parse_services, providers, trailer
 from app.tmdb import TMDBError
 from app.titles import exact_title, titles_in_query
 
@@ -113,3 +113,13 @@ def api_providers(id: int = Query(..., ge=1), type: Literal["movie", "tv"] = "mo
     except TMDBError as e:
         log.warning("TMDB providers failed for %s %s: %s", type, id, e)
         raise HTTPException(502, "Streaming info is unavailable right now.")
+
+
+@app.get("/api/trailer")
+def api_trailer(id: int = Query(..., ge=1), type: Literal["movie", "tv"] = "movie"):
+    """The title's YouTube trailer id from TMDB, or {"key": null} when it has none."""
+    try:
+        return trailer(id, type)
+    except TMDBError as e:
+        log.warning("TMDB trailer failed for %s %s: %s", type, id, e)
+        raise HTTPException(502, "Trailer info is unavailable right now.")
