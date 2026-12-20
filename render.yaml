@@ -14,6 +14,8 @@ services:
         value: openai/gpt-oss-120b
       - key: LLM_BASE_URL
         value: https://api.groq.com/openai/v1
+      - key: LLM_FAST_MODEL
+        value: openai/gpt-oss-20b   # smaller, faster model for understanding the query
       - key: LLM_API_KEY
         sync: false        # Render asks you for the value (your Groq key); never commit it
       - key: TMDB_API_KEY

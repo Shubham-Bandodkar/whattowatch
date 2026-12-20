@@ -3,96 +3,534 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WhatToWatch (test)</title>
+<meta name="theme-color" content="#0a0a0f">
+<title>WhatToWatch · describe a vibe, get the movie</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://image.tmdb.org">
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: #222; }
-  h1 { margin-bottom: .25rem; }
-  .sub { color: #666; margin-top: 0; }
-  form { display: flex; gap: .5rem; margin: 1.5rem 0; }
-  textarea { flex: 1; font: inherit; padding: .6rem; border: 1px solid #ccc; border-radius: 6px; min-height: 3rem; }
-  button { font: inherit; padding: 0 1.2rem; border: 0; border-radius: 6px; background: #0d6efd; color: white; cursor: pointer; }
-  button:disabled { background: #8bb4f7; }
-  .examples button { background: #eee; color: #333; padding: .3rem .6rem; margin: 0 .3rem .3rem 0; font-size: .85rem; }
-  .card { display: flex; gap: 1rem; padding: .8rem 0; border-bottom: 1px solid #eee; }
-  .card img { width: 70px; height: 105px; object-fit: cover; border-radius: 4px; background: #ddd; }
-  .rank { font-weight: bold; color: #999; width: 1.8rem; }
-  .title { font-weight: 600; }
-  .meta { color: #666; font-size: .85rem; margin: .2rem 0; }
-  .overview { font-size: .9rem; margin: .3rem 0 0; }
-  .status { color: #666; }
-  .why { margin: .3rem 0; color: #0a5; }
-  footer { margin-top: 2rem; font-size: .8rem; color: #888; }
+  :root {
+    --bg: #0a0a0f;
+    --surface: #13131b;
+    --surface-2: #1b1b26;
+    --line: rgba(255, 255, 255, .08);
+    --line-2: rgba(255, 255, 255, .14);
+    --text: #f2f0eb;
+    --muted: #9d9aa8;
+    --dim: #6c6977;
+    --accent: #ff7a45;
+    --accent-2: #ff3d71;
+    --gold: #ffc247;
+    --good: #57d9a3;
+    --radius: 16px;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --serif: "Instrument Serif", Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+    font: 15px/1.55 var(--sans); -webkit-font-smoothing: antialiased;
+    background-image:
+      radial-gradient(1200px 600px at 15% -10%, rgba(255, 122, 69, .16), transparent 60%),
+      radial-gradient(900px 500px at 100% 0%, rgba(255, 61, 113, .12), transparent 60%);
+    background-repeat: no-repeat;
+  }
+  a { color: inherit; }
+  button, input, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+
+  /* Header */
+  header.top { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -.01em; font-size: 17px; text-decoration: none; }
+  .logo-mark {
+    width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 6px 20px rgba(255, 90, 90, .35);
+  }
+  .logo-mark svg { width: 16px; height: 16px; }
+  .top-note { color: var(--dim); font-size: 13px; }
+
+  /* Hero + search */
+  .hero { padding: 48px 0 28px; text-align: center; transition: padding .35s ease; }
+  .hero h1 {
+    font-family: var(--serif); font-weight: 400; font-size: clamp(40px, 7vw, 76px);
+    line-height: 1; letter-spacing: -.02em; margin: 0 0 14px;
+  }
+  .hero h1 em {
+    font-style: italic; background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .hero p.lead { color: var(--muted); margin: 0 auto 30px; max-width: 560px; font-size: 16px; }
+  body.has-results .hero { padding: 8px 0 18px; }
+  body.has-results .hero h1, body.has-results .hero p.lead { display: none; }
+
+  .search {
+    max-width: 760px; margin: 0 auto; text-align: left;
+    background: linear-gradient(var(--surface), var(--surface)) padding-box,
+                linear-gradient(135deg, rgba(255,122,69,.5), rgba(255,255,255,.06) 40%, rgba(255,61,113,.4)) border-box;
+    border: 1px solid transparent; border-radius: 20px; padding: 8px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .45);
+  }
+  .search-row { display: flex; gap: 8px; align-items: flex-end; }
+  .search textarea {
+    flex: 1; resize: none; border: 0; background: transparent; outline: none;
+    padding: 12px 12px; min-height: 52px; max-height: 180px; font-size: 16px; line-height: 1.45;
+  }
+  .search textarea::placeholder { color: var(--dim); }
+  .btn-go {
+    flex: none; height: 48px; padding: 0 20px; border: 0; border-radius: 14px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 8px; font-weight: 600;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff;
+    box-shadow: 0 8px 24px rgba(255, 80, 90, .35); transition: transform .15s ease, filter .15s ease;
+  }
+  .btn-go:hover { filter: brightness(1.08); }
+  .btn-go:active { transform: translateY(1px); }
+  .btn-go:disabled { cursor: progress; filter: saturate(.5) brightness(.8); }
+  .btn-go svg { width: 18px; height: 18px; }
+  .search-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 6px 6px 2px; border-top: 1px solid var(--line); margin-top: 4px;
+  }
+  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+  .seg button {
+    border: 0; background: transparent; padding: 6px 14px; border-radius: 999px; cursor: pointer;
+    font-size: 13px; font-weight: 500; color: var(--muted); transition: background .15s, color .15s;
+  }
+  .seg button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); }
+  .hint { color: var(--dim); font-size: 12px; }
+  .hint kbd { font: 11px var(--sans); border: 1px solid var(--line-2); border-radius: 4px; padding: 1px 5px; color: var(--muted); }
+
+  .refining {
+    display: none; align-items: center; gap: 8px; margin: 0 6px 4px; padding: 6px 6px 6px 12px;
+    font-size: 13px; color: var(--muted); background: rgba(255, 122, 69, .08); border: 1px solid rgba(255, 122, 69, .25); border-radius: 10px;
+  }
+  .refining.on { display: flex; }
+  .refining b { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .refining span.t { flex: 1; min-width: 0; display: flex; gap: 6px; }
+  .refining button { border: 0; background: transparent; cursor: pointer; color: var(--muted); padding: 2px 6px; border-radius: 6px; font-size: 12px; }
+  .refining button:hover { color: var(--text); background: rgba(255,255,255,.06); }
+
+  .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 820px; margin: 18px auto 0; }
+  body.has-results .chips { display: none; }
+  .chip {
+    border: 1px solid var(--line); background: rgba(255, 255, 255, .03); color: var(--muted);
+    padding: 7px 14px; border-radius: 999px; cursor: pointer; font-size: 13px; transition: all .15s;
+  }
+  .chip:hover { color: var(--text); border-color: var(--line-2); background: rgba(255, 255, 255, .06); }
+
+  /* Status bar */
+  .status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 10px 0 18px; min-height: 24px; }
+  .status .count { font-size: 14px; color: var(--muted); }
+  .status .count b { color: var(--text); font-weight: 600; }
+  .notice { font-size: 13px; color: var(--gold); background: rgba(255, 194, 71, .08); border: 1px solid rgba(255, 194, 71, .2); padding: 8px 12px; border-radius: 10px; margin-bottom: 16px; }
+  details.debug { font-size: 12px; color: var(--dim); }
+  details.debug summary { cursor: pointer; list-style: none; }
+  details.debug summary::-webkit-details-marker { display: none; }
+  details.debug summary:hover { color: var(--muted); }
+  details.debug dl { margin: 8px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; max-width: 560px; }
+  details.debug dt { color: var(--muted); }
+  details.debug dd { margin: 0; }
+
+  /* Top 5 picks */
+  .picks { display: grid; gap: 16px; }
+  .pick {
+    position: relative; display: grid; grid-template-columns: 150px 1fr; gap: 22px; padding: 16px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
+    animation: rise .45s ease both;
+  }
+  .pick::before {
+    content: ""; position: absolute; inset: 0; z-index: 0; opacity: .22; pointer-events: none;
+    background-image: var(--poster); background-size: cover; background-position: center;
+    filter: blur(40px) saturate(1.4); transform: scale(1.3);
+  }
+  .pick::after { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; background: linear-gradient(90deg, rgba(19,19,27,.55), rgba(19,19,27,.92) 45%); }
+  .pick > * { position: relative; z-index: 1; }
+  .pick .poster { width: 150px; }
+  .pick-body { min-width: 0; display: flex; flex-direction: column; }
+  .rank { font-family: var(--serif); font-style: italic; font-size: 20px; color: var(--accent); line-height: 1; margin-bottom: 6px; }
+  .pick h2 { margin: 0; font-size: 24px; line-height: 1.2; letter-spacing: -.015em; font-weight: 700; }
+  .pick h2 .yr { color: var(--muted); font-weight: 400; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+  .tag { padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line-2); font-size: 12px; white-space: nowrap; }
+  .tag.tv { border-color: rgba(87, 217, 163, .4); color: var(--good); }
+  .stars { color: var(--gold); font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+  .stars small { color: var(--dim); font-weight: 400; }
+  .why {
+    margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; font-size: 15px;
+    background: rgba(255, 122, 69, .08); border-left: 3px solid var(--accent);
+  }
+  .loose-divider { margin: 6px 0 -4px; font-size: 13px; color: var(--muted, #888); display: flex; align-items: center; gap: 10px; }
+  .loose-divider::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: .3; }
+  .pick.loose .why b { color: var(--muted, #888); }
+  .why b { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); margin-bottom: 2px; }
+  .overview { color: var(--muted); font-size: 14px; margin: 12px 0 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .pick-foot { margin-top: auto; padding-top: 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+  .link-btn { font-size: 13px; color: var(--muted); text-decoration: none; display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); padding: 6px 12px; border-radius: 999px; background: transparent; cursor: pointer; }
+  .link-btn:hover { color: var(--text); border-color: var(--line-2); }
+
+  /* Providers */
+  .providers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); min-height: 30px; }
+  .providers .lbl { text-transform: uppercase; letter-spacing: .08em; font-size: 10.5px; }
+  .prov { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 999px; background: rgba(255,255,255,.05); border: 1px solid var(--line); color: var(--text); font-size: 12px; text-decoration: none; }
+  .prov img { width: 22px; height: 22px; border-radius: 6px; }
+  .prov:hover { border-color: var(--line-2); }
+  .prov-skel { width: 90px; height: 28px; border-radius: 999px; }
+
+  /* Poster */
+  .poster { position: relative; aspect-ratio: 2 / 3; border-radius: 12px; overflow: hidden; background: var(--surface-2); box-shadow: 0 12px 30px rgba(0, 0, 0, .5); }
+  .poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .poster .ph { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; font-family: var(--serif); font-size: 20px; color: var(--muted); background: linear-gradient(160deg, #262634, #15151d); }
+
+  /* Explore grid */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 22px 18px; }
+  .tile { border: 0; padding: 0; background: none; text-align: left; cursor: pointer; animation: rise .4s ease both; display: flex; flex-direction: column; align-self: start; }
+  .tile .poster { transition: transform .25s ease, box-shadow .25s ease; }
+  .tile:hover .poster, .tile:focus-visible .poster { transform: translateY(-4px); box-shadow: 0 18px 40px rgba(0,0,0,.6), 0 0 0 1px var(--line-2); }
+  .tile .badge { position: absolute; top: 8px; left: 8px; background: rgba(10,10,15,.78); backdrop-filter: blur(6px); border-radius: 8px; padding: 2px 7px; font-size: 12px; font-weight: 600; color: var(--gold); }
+  .tile .badge.tvb { left: auto; right: 8px; color: var(--good); }
+  .tile h3 { margin: 10px 0 2px; font-size: 14px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .tile .sub { font-size: 12px; color: var(--dim); }
+
+  /* Loading / empty / error */
+  .skel { background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 40%, var(--surface) 80%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+  .skel-pick { display: grid; grid-template-columns: 150px 1fr; gap: 22px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+  .skel-pick .p { aspect-ratio: 2/3; border-radius: 12px; }
+  .skel-line { height: 14px; border-radius: 6px; margin-bottom: 12px; }
+  .loading-msg { text-align: center; color: var(--muted); font-size: 14px; margin: 0 0 18px; }
+  .loading-msg .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 8px; animation: pulse 1s ease-in-out infinite; vertical-align: middle; }
+  .empty { text-align: center; padding: 56px 20px; border: 1px dashed var(--line-2); border-radius: var(--radius); color: var(--muted); }
+  .empty h3 { font-family: var(--serif); font-weight: 400; font-size: 30px; margin: 0 0 6px; color: var(--text); }
+  .empty .ic { font-size: 34px; margin-bottom: 8px; }
+  .empty .link-btn { margin-top: 16px; }
+
+  /* Dialog */
+  dialog { border: 0; padding: 0; background: transparent; color: var(--text); max-width: 760px; width: calc(100% - 32px); }
+  dialog::backdrop { background: rgba(5, 5, 8, .75); backdrop-filter: blur(4px); }
+  .sheet { position: relative; display: grid; grid-template-columns: 220px 1fr; gap: 24px; padding: 22px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 20px; overflow: hidden; }
+  .sheet h2 { margin: 0; font-size: 26px; line-height: 1.2; }
+  .sheet .overview { -webkit-line-clamp: unset; }
+  .close { position: absolute; top: 12px; right: 12px; z-index: 2; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line-2); background: rgba(10,10,15,.6); cursor: pointer; font-size: 18px; line-height: 1; }
+
+  footer { margin: 64px 0 28px; padding-top: 20px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; color: var(--dim); font-size: 12px; }
+
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+  @keyframes pulse { 50% { opacity: .3; transform: scale(.7); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+  @media (max-width: 640px) {
+    .wrap { padding: 0 14px; }
+    .top-note { display: none; }
+    .hero { padding: 24px 0 18px; }
+    .hero p.lead { font-size: 15px; margin-bottom: 22px; }
+    .btn-go span { display: none; }
+    .btn-go { width: 48px; padding: 0; justify-content: center; }
+    .hint { display: none; }
+    .chips { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; margin-left: -14px; margin-right: -14px; padding: 0 14px 4px; scrollbar-width: none; }
+    .chip { flex: none; }
+    .pick, .skel-pick { grid-template-columns: 96px 1fr; gap: 14px; padding: 12px; }
+    .pick { row-gap: 0; align-items: start; }
+    .pick .poster { width: 96px; grid-row: 1 / span 3; }
+    .pick-body { display: contents; }
+    .pick-body > * { position: relative; z-index: 1; }
+    .pick-body > .rank, .pick-body > h2, .pick-body > .meta { grid-column: 2; }
+    .pick-body > .why, .pick-body > .overview, .pick-body > .pick-foot { grid-column: 1 / -1; }
+    .poster .ph { font-size: 15px; }
+    .pick h2 { font-size: 18px; }
+    .overview { -webkit-line-clamp: 4; }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 18px 12px; }
+    .sheet { grid-template-columns: 1fr; padding: 16px; }
+    .sheet .poster { width: 140px; }
+  }
 </style>
 </head>
 <body>
-<h1>WhatToWatch</h1>
-<p class="sub">Test page. <label><input type="checkbox" id="ai" checked> AI picks the top 5</label> (uncheck to see the raw top 30)</p>
+<div class="wrap">
+  <header class="top">
+    <a class="logo" href="/" aria-label="WhatToWatch home">
+      <span class="logo-mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg></span>
+      WhatToWatch
+    </a>
+    <span class="top-note">Movies &amp; shows, matched to your mood</span>
+  </header>
 
-<form id="f">
-  <textarea id="q" placeholder="Describe what you want to watch..." required></textarea>
-  <button id="go">Search</button>
-</form>
-<div class="examples" id="examples"></div>
-<p class="status" id="status"></p>
-<div id="results"></div>
+  <section class="hero">
+    <h1>Describe a vibe.<br><em>Get the movie.</em></h1>
+    <p class="lead">Tell us the plot you half remember, the mood you're in, or the kind of night you want. We'll find what to watch.</p>
 
-<footer>This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
+    <form class="search" id="f" role="search">
+      <div class="refining" id="refining">
+        <span class="t">Refining <b id="refining-q"></b></span>
+        <button type="button" id="refine-clear" title="Start a new search">New search ✕</button>
+      </div>
+      <div class="search-row">
+        <label for="q" class="sr-only" style="position:absolute;left:-9999px">What do you want to watch?</label>
+        <textarea id="q" rows="1" maxlength="500" placeholder="e.g. a slow-burn thriller set in a small town, nothing too gory" required></textarea>
+        <button class="btn-go" id="go" type="submit">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span>Find</span>
+        </button>
+      </div>
+      <div class="search-foot">
+        <div class="seg" role="group" aria-label="Result type">
+          <button type="button" id="mode-ai" aria-pressed="true" title="AI picks the best 5 and says why">✦ Top 5 picks</button>
+          <button type="button" id="mode-all" aria-pressed="false" title="The raw top 30 matches">Browse 30</button>
+        </div>
+        <span class="hint"><kbd>Enter</kbd> to search · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line</span>
+      </div>
+    </form>
+    <div class="chips" id="chips"></div>
+  </section>
+
+  <main id="main" aria-live="polite">
+    <div class="status" id="status"></div>
+    <div id="notice"></div>
+    <div id="results"></div>
+  </main>
+
+  <footer>
+    <span>This product uses the TMDB API but is not endorsed or certified by TMDB.</span>
+    <span>Streaming availability data by JustWatch.</span>
+  </footer>
+</div>
+
+<dialog id="detail"><div class="sheet" id="detail-body"></div></dialog>
 
 <script>
 const EXAMPLES = [
-  "five college friends go to a remote place and mysterious things start happening to them, teen slasher vibe",
-  "father trains daughters for a boxing match",
-  "feel-good heist movie with a clever twist",
-  "space survival, astronaut stranded alone",
-  "slow romantic drama set in Paris",
+  ["🔪 Teen slasher in the woods", "five college friends go to a remote place and mysterious things start happening to them, teen slasher vibe"],
+  ["🥊 Dad trains daughters to box", "father trains daughters for a boxing match"],
+  ["💰 Feel-good heist", "feel-good heist movie with a clever twist"],
+  ["🚀 Stranded in space", "space survival, astronaut stranded alone"],
+  ["🥐 Slow romance in Paris", "slow romantic drama set in Paris"],
+  ["📺 Binge-able crime series", "gripping crime TV series I can binge over a weekend"],
 ];
-const ex = document.getElementById("examples");
-EXAMPLES.forEach(t => {
+const LOADING_STEPS = ["Reading your vibe…", "Searching thousands of titles…", "Picking the best five…", "Writing why you'll like them…"];
+const IMG = "https://image.tmdb.org/t/p/";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const langName = (() => { try { const d = new Intl.DisplayNames(["en"], {type: "language"}); return c => c ? d.of(c) : ""; } catch { return c => c || ""; } })();
+
+let mode = "ai";              // "ai" = /api/recommend top 5, "all" = /api/search top 30
+let previous = null;          // the query being refined (AI mode only)
+let lastList = [];
+let loadingTimer = null;
+
+// Example chips
+EXAMPLES.forEach(([label, text]) => {
   const b = document.createElement("button");
-  b.type = "button"; b.textContent = t.length > 45 ? t.slice(0, 45) + "…" : t;
-  b.onclick = () => { document.getElementById("q").value = t; run(); };
-  ex.appendChild(b);
+  b.type = "button"; b.className = "chip"; b.textContent = label; b.title = text;
+  b.onclick = () => { $("q").value = text; autosize(); run(); };
+  $("chips").appendChild(b);
 });
 
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+// Textarea: grow with content, Enter submits
+const q = $("q");
+function autosize() { q.style.height = "auto"; q.style.height = Math.min(q.scrollHeight, 180) + "px"; }
+q.addEventListener("input", autosize);
+q.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); run(); } });
 
-async function run(e) {
-  if (e) e.preventDefault();
-  const q = document.getElementById("q").value.trim();
-  if (q.length < 3) return;
-  const btn = document.getElementById("go"), status = document.getElementById("status"), out = document.getElementById("results");
-  btn.disabled = true; status.textContent = "Searching…"; out.innerHTML = "";
-  const t0 = performance.now();
-  try {
-    const ai = document.getElementById("ai").checked;
-    const res = await fetch((ai ? "/api/recommend?q=" : "/api/search?q=") + encodeURIComponent(q));
-    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
-    const data = await res.json();
-    const list = ai ? data.movies : data.results;
-    status.textContent = `${list.length} results in ${Math.round(performance.now() - t0)} ms` +
-      (ai && !data.llm_used ? ` (AI unavailable: ${data.error}; showing top search results)` : "") +
-      (ai && data.debug ? ` · searched for: “${data.debug.search_text}”` +
-        (data.debug.filters ? ` · filters: ${data.debug.filters}` : "") +
-        (data.debug.title_matches.length ? ` · title matches: ${data.debug.title_matches.join(", ")}` : "") : "");
-    out.innerHTML = list.map((m, i) => `
-      <div class="card">
-        <div class="rank">${i + 1}</div>
-        ${m.poster_path ? `<img src="https://image.tmdb.org/t/p/w154${esc(m.poster_path)}" alt="">` : `<img alt="">`}
-        <div>
-          <div class="title">${esc(m.title)} (${esc(m.year)})</div>
-          <div class="meta">★ ${m.rating?.toFixed(1)} · ${m.vote_count.toLocaleString()} votes · ${m.media_type === "tv" ? `<b>TV</b> · ${m.seasons ?? "?"} season${m.seasons === 1 ? "" : "s"}` : `${m.runtime ?? "?"} min`} · ${esc(m.genres.join(", "))}</div>
-          ${m.reason ? `<p class="why"><b>Why watch:</b> ${esc(m.reason)}</p>` : ""}
-          <div class="meta">match ${m.similarity.toFixed(3)} · score ${m.score.toFixed(3)}</div>
-          <p class="overview">${esc(m.overview)}</p>
+// Mode toggle
+function setMode(m) {
+  mode = m;
+  $("mode-ai").setAttribute("aria-pressed", m === "ai");
+  $("mode-all").setAttribute("aria-pressed", m === "all");
+  if (m === "all") setRefining(null);
+}
+$("mode-ai").onclick = () => { setMode("ai"); if (q.value.trim().length >= 3 && lastList.length) run(); };
+$("mode-all").onclick = () => { const p = previous; setMode("all"); if (!q.value.trim() && p) { q.value = p; autosize(); } if (q.value.trim().length >= 3 && lastList.length) run(); };
+
+// Refining: after AI results, the next search builds on the last one
+function setRefining(prev) {
+  previous = prev;
+  $("refining").classList.toggle("on", !!prev);
+  $("refining-q").textContent = prev ? `“${prev.length > 70 ? prev.slice(0, 70) + "…" : prev}”` : "";
+  q.placeholder = prev ? "Not quite? e.g. more recent, less scary, only TV shows" : "e.g. a slow-burn thriller set in a small town, nothing too gory";
+}
+$("refine-clear").onclick = () => { setRefining(null); q.value = ""; autosize(); q.focus(); };
+
+$("f").addEventListener("submit", e => { e.preventDefault(); run(); });
+
+// Helpers
+function poster(m, size = "w342") {
+  return `<div class="poster">${m.poster_path
+    ? `<img src="${IMG}${size}${esc(m.poster_path)}" alt="Poster of ${esc(m.title)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:${esc(JSON.stringify(m.title))}}))">`
+    : `<div class="ph">${esc(m.title)}</div>`}</div>`;
+}
+function metaTags(m) {
+  const parts = [];
+  if (m.rating) parts.push(`<span class="stars">★ ${m.rating.toFixed(1)} <small>(${compact(m.vote_count)})</small></span>`);
+  if (m.media_type === "tv") parts.push(`<span class="tag tv">TV · ${m.seasons ?? "?"} season${m.seasons === 1 ? "" : "s"}</span>`);
+  else if (m.runtime) parts.push(`<span class="tag">${fmtRuntime(m.runtime)}</span>`);
+  if (m.language && m.language !== "en") parts.push(`<span class="tag">${esc(langName(m.language))}</span>`);
+  (m.genres || []).slice(0, 3).forEach(g => parts.push(`<span class="tag">${esc(g)}</span>`));
+  return `<div class="meta">${parts.join("")}</div>`;
+}
+const compact = n => Intl.NumberFormat("en", {notation: "compact"}).format(n || 0);
+const fmtRuntime = min => min >= 60 ? `${Math.floor(min / 60)}h ${min % 60 ? (min % 60) + "m" : ""}`.trim() : `${min}m`;
+const tmdbUrl = m => `https://www.themoviedb.org/${m.media_type === "tv" ? "tv" : "movie"}/${m.tmdb_id ?? Math.abs(m.id)}`;
+const titleId = m => `${m.media_type}-${m.tmdb_id ?? Math.abs(m.id)}`;
+
+// Streaming platforms (loaded per title; hidden if unavailable)
+const provCache = new Map();
+function loadProviders(m, el) {
+  const key = titleId(m);
+  if (!provCache.has(key)) {
+    provCache.set(key, fetch(`/api/providers?id=${m.tmdb_id ?? Math.abs(m.id)}&type=${m.media_type === "tv" ? "tv" : "movie"}`)
+      .then(r => r.ok ? r.json() : null).catch(() => null));
+  }
+  el.innerHTML = `<span class="prov-skel skel"></span><span class="prov-skel skel"></span>`;
+  provCache.get(key).then(p => {
+    if (!p) { el.innerHTML = ""; return; }
+    const badge = x => `<a class="prov" href="${esc(p.link || tmdbUrl(m))}" target="_blank" rel="noopener" title="${esc(x.name)}">${x.logo ? `<img src="${IMG}w92${esc(x.logo)}" alt="" onerror="this.remove()">` : ""}${esc(x.name)}</a>`;
+    if (p.stream.length) el.innerHTML = `<span class="lbl">Stream on</span>${p.stream.slice(0, 4).map(badge).join("")}`;
+    else if (p.rent.length || p.buy.length) el.innerHTML = `<span class="lbl">Rent or buy</span>${[...p.rent, ...p.buy].filter((x, i, a) => a.findIndex(y => y.name === x.name) === i).slice(0, 3).map(badge).join("")}`;
+    else el.innerHTML = `<span class="lbl">Not streaming in your region right now</span>`;
+  });
+}
+
+// Rendering
+function renderPicks(list) {
+  const firstLoose = list.findIndex(m => m.match === "loose");
+  $("results").innerHTML = `<div class="picks">${list.map((m, i) => `
+    ${i === firstLoose ? `<div class="loose-divider">${i === 0 ? "No exact match. These are the closest in feel" : "Not an exact match, but close in feel"}</div>` : ""}
+    <article class="pick${m.match === "loose" ? " loose" : ""}" style="--poster:${m.poster_path ? `url('${IMG}w185${esc(m.poster_path)}')` : "none"};animation-delay:${i * 70}ms">
+      ${poster(m)}
+      <div class="pick-body">
+        <div class="rank">No. ${i + 1}</div>
+        <h2>${esc(m.title)} <span class="yr">${m.year ? `(${esc(m.year)})` : ""}</span></h2>
+        ${metaTags(m)}
+        ${m.reason ? `<p class="why"><b>${m.match === "loose" ? "How it's related" : "Why you'll like it"}</b>${esc(m.reason)}</p>` : ""}
+        <p class="overview">${esc(m.overview)}</p>
+        <div class="pick-foot">
+          <div class="providers" data-i="${i}"></div>
+          <a class="link-btn" href="${tmdbUrl(m)}" target="_blank" rel="noopener">More on TMDB ↗</a>
         </div>
-      </div>`).join("");
-  } catch (err) {
-    status.textContent = "Error: " + err.message;
-  } finally {
-    btn.disabled = false;
+      </div>
+    </article>`).join("")}</div>`;
+  document.querySelectorAll(".pick .providers").forEach(el => loadProviders(list[+el.dataset.i], el));
+}
+
+function renderGrid(list) {
+  $("results").innerHTML = `<div class="grid">${list.map((m, i) => `
+    <button class="tile" data-i="${i}" style="animation-delay:${Math.min(i, 12) * 30}ms" aria-label="${esc(m.title)} details">
+      <div style="position:relative">${poster(m)}
+        ${m.rating ? `<span class="badge">★ ${m.rating.toFixed(1)}</span>` : ""}
+        ${m.media_type === "tv" ? `<span class="badge tvb">TV</span>` : ""}
+      </div>
+      <h3>${esc(m.title)}</h3>
+      <div class="sub">${esc(m.year ?? "")}${m.genres?.length ? " · " + esc(m.genres.slice(0, 2).join(", ")) : ""}</div>
+    </button>`).join("")}</div>`;
+  document.querySelectorAll(".tile").forEach(t => t.onclick = () => openDetail(list[+t.dataset.i]));
+}
+
+function openDetail(m) {
+  $("detail-body").innerHTML = `
+    <button class="close" aria-label="Close" onclick="document.getElementById('detail').close()">×</button>
+    ${poster(m, "w500")}
+    <div class="pick-body">
+      <h2>${esc(m.title)} <span class="yr" style="color:var(--muted);font-weight:400">${m.year ? `(${esc(m.year)})` : ""}</span></h2>
+      ${metaTags(m)}
+      ${m.reason ? `<p class="why"><b>Why you'll like it</b>${esc(m.reason)}</p>` : ""}
+      <p class="overview">${esc(m.overview)}</p>
+      <div class="pick-foot"><div class="providers" id="detail-prov"></div>
+        <a class="link-btn" href="${tmdbUrl(m)}" target="_blank" rel="noopener">More on TMDB ↗</a></div>
+    </div>`;
+  loadProviders(m, $("detail-prov"));
+  $("detail").showModal();
+}
+$("detail").addEventListener("click", e => { if (e.target === $("detail")) $("detail").close(); });
+
+function renderLoading() {
+  $("status").innerHTML = ""; $("notice").innerHTML = "";
+  const msg = `<p class="loading-msg" id="loading-msg"><span class="dot"></span>${LOADING_STEPS[0]}</p>`;
+  if (mode === "ai") {
+    $("results").innerHTML = msg + `<div class="picks">${Array.from({length: 3}, () => `
+      <div class="skel-pick"><div class="p skel"></div><div>
+        <div class="skel-line skel" style="width:20%"></div><div class="skel-line skel" style="width:55%;height:22px"></div>
+        <div class="skel-line skel" style="width:40%"></div><div class="skel-line skel" style="width:90%;height:48px;margin-top:18px"></div>
+        <div class="skel-line skel" style="width:80%"></div></div></div>`).join("")}</div>`;
+    let step = 0;
+    loadingTimer = setInterval(() => {
+      step = Math.min(step + 1, LOADING_STEPS.length - 1);
+      const el = $("loading-msg"); if (el) el.innerHTML = `<span class="dot"></span>${LOADING_STEPS[step]}`;
+    }, 1600);
+  } else {
+    $("results").innerHTML = `<div class="grid">${Array.from({length: 12}, () => `<div><div class="poster skel"></div><div class="skel-line skel" style="width:80%;margin-top:10px"></div></div>`).join("")}</div>`;
   }
 }
-document.getElementById("f").addEventListener("submit", run);
+
+function renderMessage(icon, title, text, retry) {
+  $("results").innerHTML = `<div class="empty"><div class="ic">${icon}</div><h3>${esc(title)}</h3><p>${esc(text)}</p>
+    ${retry ? `<button class="link-btn" id="retry">Try again</button>` : ""}</div>`;
+  if (retry) $("retry").onclick = run;
+}
+
+function renderDebug(data) {
+  const d = data.debug;
+  if (!d) return "";
+  const rows = [["Searched for", d.search_text], ["Filters", d.filters], ["Title matches", (d.title_matches || []).join(", ")],
+    ["Time", d.seconds ? `understanding ${d.seconds.rewrite_llm}s · search ${d.seconds.search}s · picking ${d.seconds.pick_llm}s` : ""]].filter(r => r[1]);
+  return rows.length ? `<details class="debug"><summary>How we searched ▾</summary><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl></details>` : "";
+}
+
+// Search
+let inflight = null;
+async function run() {
+  const text = q.value.trim();
+  if (text.length < 3) { q.focus(); return; }
+  if (inflight) inflight.abort();
+  inflight = new AbortController();
+  const ai = mode === "ai";
+  document.body.classList.add("has-results");
+  $("go").disabled = true;
+  renderLoading();
+  const t0 = performance.now();
+  const url = ai
+    ? `/api/recommend?q=${encodeURIComponent(text)}${previous ? `&previous=${encodeURIComponent(previous)}` : ""}`
+    : `/api/search?q=${encodeURIComponent(text)}`;
+  history.replaceState(null, "", `?q=${encodeURIComponent(ai && previous ? `${previous}. ${text}` : text)}${ai ? "" : "&mode=all"}`);
+  try {
+    const res = await fetch(url, {signal: inflight.signal});
+    if (!res.ok) {
+      let detail = res.statusText;
+      try { const j = await res.json(); detail = typeof j.detail === "string" ? j.detail : (j.detail?.[0]?.msg || detail); } catch {}
+      const e = new Error(detail); e.status = res.status; throw e;
+    }
+    const data = await res.json();
+    const list = (ai ? data.movies : data.results) || [];
+    lastList = list;
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    $("status").innerHTML = `<span class="count"><b>${list.length}</b> ${ai ? (list.length === 1 ? "pick" : "picks") : "matches"} for “${esc(text.length > 60 ? text.slice(0, 60) + "…" : text)}” · ${secs}s</span>${ai ? renderDebug(data) : ""}`;
+    $("notice").innerHTML = ai && !data.llm_used && list.length
+      ? `<div class="notice">${/Daily AI limit/.test(data.error || "")
+          ? "We've used today's AI picks, so these are the closest search matches. AI picks are back tomorrow."
+          : "AI picks aren't available right now, so these are the closest search matches."}</div>` : "";
+    if (!list.length) {
+      renderMessage("🎞️", "Nothing matched that", ai && data.llm_used
+        ? "We didn't find anything that really fits, so we're not guessing. Try other words, or switch to Browse 30 to see the nearest results."
+        : "Try describing it differently: a mood, a plot detail, an actor's role or a setting.");
+    } else {
+      ai ? renderPicks(list) : renderGrid(list);
+      if (ai) { setRefining(previous ? `${previous}. ${text}` : text); q.value = ""; autosize(); }
+    }
+  } catch (err) {
+    if (err.name === "AbortError") return;
+    if (err.status === 429) renderMessage("⏳", "Slow down a little", err.message, true);
+    else if (err.status === 422) renderMessage("✍️", "Tell us a bit more", err.message, true);
+    else renderMessage("⚠️", "Something went wrong", err.message || "The server didn't answer.", true);
+  } finally {
+    clearInterval(loadingTimer);
+    $("go").disabled = false;
+  }
+}
+
+// Shareable links: /?q=...&mode=all
+const params = new URLSearchParams(location.search);
+if (params.get("mode") === "all") setMode("all");
+if (params.get("q")) { q.value = params.get("q"); autosize(); run(); }
 </script>
 </body>
 </html>

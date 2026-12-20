@@ -1,7 +1,10 @@
 """Phase 3: query text -> embed -> nearest movies/shows, lightly boosted by popularity and rating."""
 import json
 import math
+import ctypes
 import sqlite3
+import sys
+import threading
 from functools import lru_cache
 
 import numpy as np
@@ -20,22 +23,45 @@ RATING_WEIGHT = 0.05
 GENRE_WEIGHT = 0.12      # boost for films tagged with a genre the user asked for ("sci-fi")
 POOL_SIZE = 300          # nearest neighbours to re-score before cutting to top_k
 
+# One search at a time. Each search briefly needs ~20-40 MB (model run + score arrays); eight at
+# once pushed the server past Render's 512 MB free limit. A search takes ~0.1 s, so queueing is
+# barely noticeable, and LLM calls (the slow part) still run in parallel.
+search_lock = threading.RLock()   # re-entrant: the recommender holds it around a whole search
+
 
 @lru_cache(maxsize=1)
 def load_index():
     """(vectors, ids): every title's vector (float16, ~44 MB in memory) and the matching ids.
     A plain dot product over 57k vectors takes ~50 ms, so no vector database is needed."""
     get_model()
-    return np.load(VECTORS_PATH), np.load(IDS_PATH)
+    # Memory-mapped: the OS keeps the file in its page cache, which it can reclaim under
+    # pressure, instead of 75 MB of fixed process memory (matters on a 512 MB server).
+    return np.load(VECTORS_PATH, mmap_mode="r"), np.load(IDS_PATH)
+
+
+CHUNK = 8192
+# Reused scratch buffers (guarded by search_lock). Allocating fresh 12 MB arrays on every
+# search made memory creep up by ~50 MB per 100 searches as the allocator kept the freed space.
+_buf16: np.ndarray | None = None
+_buf32: np.ndarray | None = None
 
 
 def _similarities(vectors: np.ndarray, rows: np.ndarray | None, q: np.ndarray) -> np.ndarray:
     """Cosine similarity of q to each row, in float32, a chunk at a time to keep memory low."""
+    global _buf16, _buf32
+    if _buf16 is None or _buf16.shape[1] != vectors.shape[1]:
+        _buf16 = np.empty((CHUNK, vectors.shape[1]), dtype=vectors.dtype)
+        _buf32 = np.empty((CHUNK, vectors.shape[1]), dtype="float32")
     n = len(vectors) if rows is None else len(rows)
     out = np.empty(n, dtype="float32")
-    for start in range(0, n, 8192):
-        part = vectors[start:start + 8192] if rows is None else vectors[rows[start:start + 8192]]
-        out[start:start + 8192] = part.astype("float32") @ q
+    for start in range(0, n, CHUNK):
+        size = min(CHUNK, n - start)
+        if rows is None:
+            part = vectors[start:start + size]
+        else:
+            part = np.take(vectors, rows[start:start + size], axis=0, out=_buf16[:size])
+        np.copyto(_buf32[:size], part, casting="unsafe")
+        np.matmul(_buf32[:size], q, out=out[start:start + size])
     return out
 
 
@@ -90,7 +116,26 @@ def _allowed_positions(filters: Filters) -> np.ndarray:
     return np.array([i for i, m in enumerate(ids) if int(m) in allowed], dtype="int64")
 
 
+try:   # Linux only (Render); a no-op on macOS
+    _malloc_trim = ctypes.CDLL("libc.so.6").malloc_trim if sys.platform.startswith("linux") else None
+except OSError:
+    _malloc_trim = None
+
+
+def release_memory() -> None:
+    """Hand freed memory back to the OS; called after each API request (app/main.py). Without this, memory crept up ~100 MB per 150 searches
+    (freed space from the model run and score arrays was kept, not reused), which would
+    eventually hit Render's 512 MB limit. Takes about a millisecond."""
+    if _malloc_trim:
+        _malloc_trim(0)
+
+
 def search_many(queries: list[str], top_k: int = 30, filters: Filters | None = None) -> list[dict]:
+    with search_lock:
+        return _search_many(queries, top_k, filters)
+
+
+def _search_many(queries: list[str], top_k: int = 30, filters: Filters | None = None) -> list[dict]:
     """Search with several phrasings of the same request; each movie keeps its best similarity.
 
     With filters (language, years, runtime), only matching movies are searched: we score that
@@ -115,6 +160,11 @@ def search_many(queries: list[str], top_k: int = 30, filters: Filters | None = N
 
 def get_movies(movie_ids: list[int], query: str, genres: list[str] | None = None) -> list[dict]:
     """Specific movies (e.g. title matches), scored against the query like search results."""
+    with search_lock:
+        return _get_movies(movie_ids, query, genres)
+
+
+def _get_movies(movie_ids: list[int], query: str, genres: list[str] | None = None) -> list[dict]:
     vectors, ids = load_index()
     position = {int(m): i for i, m in enumerate(ids)}
     q = embed_query(query)[0]

@@ -100,3 +100,22 @@ def test_series_query_returns_only_tv(monkeypatch):
     assert debug["filters"].startswith("TV shows")
     assert candidates and all(m["media_type"] == "tv" and m["id"] < 0 for m in candidates)
     assert "Breaking Bad" in [m["title"] for m in candidates[:3]]
+
+
+def test_keyword_match_finds_film_the_embedding_misses(monkeypatch):
+    """'villain came out of an action game' embeds poorly; TMDB's "video game" tag finds Ra.One."""
+    from app import recommender
+    from app.filters import Filters
+    from app.query_rewrite import Rewrite
+    fake = Rewrite(search_text="The villain steps out of a video game into the real world.",
+                   titles=[], keywords=["video game"], filters=Filters(languages=["hi"], media_type="movie"))
+    monkeypatch.setattr(recommender, "rewrite", lambda q: fake)
+    candidates, debug = recommender.find_candidates("hindi movie where villan came right out of action game")
+    assert "Ra.One" in [m["title"] for m in candidates][:5]
+    assert debug["keywords"] == ["video game"]
+
+
+def test_filter_words_are_dropped_from_search_text():
+    from app.filters import without_filter_words
+    assert without_filter_words("Hindi movie where villan came out of a game") == "where villan came out of a game"
+    assert without_filter_words("hindi") == "hindi"

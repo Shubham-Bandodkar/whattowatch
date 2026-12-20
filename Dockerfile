@@ -4,7 +4,8 @@ FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     HF_HOME=/app/.hf-cache \
-    DB_PATH=data/movies.db
+    DB_PATH=data/movies.db \
+    MALLOC_ARENA_MAX=2
 
 WORKDIR /app
 COPY requirements.txt .

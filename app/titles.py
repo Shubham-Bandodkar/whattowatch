@@ -30,13 +30,17 @@ def normalize(text: str) -> str:
 
 @lru_cache(maxsize=1)
 def _catalog():
-    """(movie ids, normalized titles, years, vote counts, set of common words) loaded once."""
+    """(movie ids, normalized titles, years, vote counts, set of common words) loaded once.
+    Rows are streamed, not loaded all at once: the overviews alone are ~30 MB of text."""
+    ids, titles, years, votes, doc_freq = [], [], [], [], Counter()
     conn = sqlite3.connect(config.DB_PATH)
-    rows = conn.execute("SELECT id, title, year, vote_count, overview FROM movies").fetchall()
-    doc_freq = Counter(w for r in rows for w in set(normalize(r[4]).split()))
-    common = {w for w, n in doc_freq.items() if n > COMMON_WORD_SHARE * len(rows)}
-    return ([r[0] for r in rows], [normalize(r[1]) for r in rows],
-            [r[2] for r in rows], [r[3] for r in rows], common)
+    for mid, title, year, vote_count, overview in conn.execute(
+            "SELECT id, title, year, vote_count, overview FROM movies"):
+        ids.append(mid); titles.append(normalize(title)); years.append(year); votes.append(vote_count)
+        doc_freq.update(set(normalize(overview or "").split()))
+    conn.close()
+    common = {w for w, n in doc_freq.items() if n > COMMON_WORD_SHARE * len(ids)}
+    return ids, titles, years, votes, common
 
 
 def _best_matches(text: str, limit: int, year: int | None = None) -> list[tuple[int, float]]:

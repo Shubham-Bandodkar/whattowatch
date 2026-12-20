@@ -60,3 +60,26 @@ def test_malformed_json_from_provider_is_caught(monkeypatch):
 def test_follow_up_includes_previous_query():
     msg = R.build_user_message("less gore", CANDIDATES[:1], previous_query="cabin slasher")
     assert "cabin slasher" in msg and "less gore" in msg and "id=1" in msg
+
+
+def test_loose_picks_only_fill_in_when_few_strong(monkeypatch):
+    monkeypatch.setattr(R, "call_llm", fake_llm({"picks": [
+        {"id": 1, "reason": "a", "match": "loose"}, {"id": 2, "reason": "b"},
+        {"id": 3, "reason": "c", "match": "loose"}, {"id": 4, "reason": "d", "match": "loose"},
+        {"id": 5, "reason": "e", "match": "loose"}, {"id": 6, "reason": "f", "match": "loose"}]}))
+    out = R.rerank("q", CANDIDATES)["movies"]
+    assert [m["id"] for m in out] == [2, 1, 3, 4]          # strong first, at most 3 loose
+    assert [m["match"] for m in out] == ["strong", "loose", "loose", "loose"]
+
+
+def test_loose_picks_dropped_when_enough_strong(monkeypatch):
+    monkeypatch.setattr(R, "call_llm", fake_llm({"picks": [
+        {"id": 1, "reason": "a"}, {"id": 2, "reason": "b"}, {"id": 3, "reason": "c"},
+        {"id": 4, "reason": "d", "match": "loose"}]}))
+    assert [m["id"] for m in R.rerank("q", CANDIDATES)["movies"]] == [1, 2, 3]
+
+
+def test_empty_picks_means_nothing_fits(monkeypatch):
+    monkeypatch.setattr(R, "call_llm", fake_llm({"picks": []}))
+    out = R.rerank("q", CANDIDATES)
+    assert out["llm_used"] and out["movies"] == []

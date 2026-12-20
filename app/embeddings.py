@@ -75,9 +75,18 @@ def movie_text(row) -> str:
 
 def embed_documents(texts: list[str], batch_size: int = 64, show_progress: bool = True) -> np.ndarray:
     from tqdm import tqdm
-    batches = range(0, len(texts), batch_size)
-    return np.vstack([_encode(texts[i:i + batch_size])
-                      for i in tqdm(batches, desc="Batches", disable=not show_progress)])
+    # Batch texts of similar length together: each batch is padded to its longest text,
+    # so this roughly halves the work. Results are put back in the original order.
+    order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
+    out = np.empty((len(texts), 0), dtype="float32")
+    parts = []
+    for start in tqdm(range(0, len(texts), batch_size), desc="Batches", disable=not show_progress):
+        parts.append(_encode([texts[i] for i in order[start:start + batch_size]]))
+    if not parts:
+        return out
+    vectors = np.empty((len(texts), parts[0].shape[1]), dtype="float32")
+    vectors[order] = np.vstack(parts)
+    return vectors
 
 
 def embed_query(text: str) -> np.ndarray:

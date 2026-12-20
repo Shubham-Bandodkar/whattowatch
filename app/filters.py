@@ -118,6 +118,14 @@ def genres_in_text(text: str) -> list[str]:
     return list(dict.fromkeys(g for w, g in GENRE_WORDS.items() if f" {w} " in t))
 
 
+def without_filter_words(text: str) -> str:
+    """The query minus words the filters already cover ("hindi movie where ..." -> "where ...").
+    Language and format words otherwise pull the search toward any well-known Hindi film."""
+    drop = set(LANGUAGE_WORDS) | TV_WORDS | MOVIE_WORDS | {"web", "indian", "language"}
+    kept = [w for w in re.split(r"\s+", _normalize(text)) if w.strip(".,!?") not in drop]
+    return " ".join(kept).strip() or text
+
+
 def clean(f: Filters) -> Filters:
     """Drop anything the LLM made up that the database can't use."""
     langs = [c.lower() for c in f.languages if c.lower() in LANGUAGE_NAMES]

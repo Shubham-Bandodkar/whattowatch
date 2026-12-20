@@ -23,6 +23,7 @@ def main() -> None:
         print(f"LLM suggested: {d['suggested_titles']}  ->  added from database: {d['title_matches']}")
     if not result["llm_used"]:
         print(f"(LLM not used: {result['error']}; showing top search results)")
+    print(f"Time: {d['seconds']}")
     print()
     for i, m in enumerate(result["movies"], 1):
         kind = f"TV, {m['seasons'] or '?'} seasons" if m["media_type"] == "tv" else f"{m['runtime'] or '?'} min"

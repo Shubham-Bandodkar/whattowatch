@@ -24,9 +24,9 @@ This product uses the TMDB API but is not endorsed or certified by TMDB.
 | 2 | Embeddings + vector index | done |
 | 3 | Retrieval CLI | done |
 | 4 | LLM rerank + explanations | done (needs your API key to run) |
-| 5 | Streaming availability | todo |
-| 6 | Backend API | todo |
-| 7 | Frontend | todo |
+| 5 | Streaming availability | done (TMDB watch providers, cached a day) |
+| 6 | Backend API: limits, cache, errors | done |
+| 7 | Frontend | mostly done |
 | 8 | Testing and tuning | todo |
 
 ## Setup
@@ -127,6 +127,12 @@ the rerank (`app/recommender.py`):
 2. **Fuzzy title match** (`app/titles.py`): words in the query and the LLM's title guesses are
    matched against real titles, ignoring accents and transliteration (`sh`/`s`, `aa`/`a`).
    Common words ("prince", "love") don't count on their own. Matches join the 30 candidates.
+3. **TMDB keyword match** (`app/keywords.py`): the rewrite also names plot keywords the way TMDB
+   tags films ("video game", "time loop"), and multi-word keywords typed in the query count too.
+   Tagged films join the candidates with a small boost. "hindi movie where villan came right out
+   of action game" ranked *Ra.One* #692 by embeddings alone; with the "video game" tag it is #1.
+   Language and "movie/series" words are also dropped from the text we embed, since the filters
+   already cover them.
 
 Both only add movies that exist in the database, and both work (minus the rewrite) without an LLM.
 
@@ -159,7 +165,10 @@ scripts/
   ingest.py     Phase 1
   build_index.py  Phase 2
 app/retrieval.py  query -> top 30 (similarity + popularity/rating blend)
-app/main.py       FastAPI app + test page (app/static/index.html)
+app/recommender.py  rewrite -> search + keyword/title matches -> LLM picks
+app/guard.py      rate limits + daily LLM budget
+app/cache.py      disk cache (answers, streaming platforms, counters)
+app/main.py       FastAPI app + web page (app/static/index.html)
 tests/
   fake_tmdb.py  offline TMDB stand-in for tests
 data/           generated files (git-ignored)
@@ -180,6 +189,30 @@ TV shows live in the same `movies` table with `media_type = 'tv'`, under their n
 
 Words like "series", "show", "web series", "sitcom" or "k-drama" search only TV shows;
 "movie" or "film" searches only movies; otherwise both are searched.
+
+## Phase 6: protecting a public site
+
+Every AI search makes two LLM calls, so the API guards your free quota (`app/guard.py`):
+
+| Protection | Default | Setting in `.env` |
+|---|---|---|
+| AI searches per visitor | 10 a minute, 100 a day | `AI_SEARCHES_PER_MINUTE`, `AI_SEARCHES_PER_DAY` |
+| Browse 30 per visitor (no LLM) | 60 a minute | `SEARCHES_PER_MINUTE` |
+| LLM calls for the whole site | 2,000 a day (resets 00:00 UTC) | `LLM_DAILY_CAP` |
+
+Over a visitor limit, the API answers 429 with a friendly message. Over the site cap, searches
+still work but return plain search results without AI picks. Visitors are told by IP address
+(the first `X-Forwarded-For` entry behind Render's proxy). 0 turns a limit off.
+
+`app/cache.py` keeps a small SQLite cache in `data/cache.db`: AI answers for 7 days (a repeat
+search costs no LLM calls) and streaming platforms for 24 hours. It also holds the daily LLM
+counter. Delete the file any time to start fresh. On Render's free plan the disk is wiped when
+the server restarts or wakes from sleep, so the cache and counter start over then.
+
+Other changes: queries are trimmed and must be 3 to 300 characters; unexpected errors are
+logged and shown as a short message; `/api/health` shows the title count, today's LLM calls and
+the cache size. Memory stays around 380 MB under 12 searches at once (the vectors are
+memory-mapped, searches run one at a time, and freed memory is returned after each request).
 
 ## Deploying (Render + your own domain)
 
