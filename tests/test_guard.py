@@ -47,13 +47,13 @@ def test_answers_survive_a_restart(monkeypatch):
     """The answer cache lives on disk, so a new process (simulated: nothing in memory) still hits."""
     calls = []
     monkeypatch.setattr(recommender, "_recommend",
-                        lambda q, p=None: calls.append(q) or {"movies": [], "llm_used": True, "error": None})
+                        lambda q, p=None, s=None: calls.append(q) or {"movies": [], "llm_used": True, "error": None})
     recommender.recommend("korean horror")
     assert recommender.recommend("Korean   HORROR")["cached"] and calls == ["korean horror"]
 
 
 def test_api_rejects_bad_queries_and_limits_visitors(monkeypatch):
-    monkeypatch.setattr(main, "recommend", lambda q, p=None: {"movies": [], "llm_used": True, "error": None})
+    monkeypatch.setattr(main, "recommend", lambda q, p=None, s=None: {"movies": [], "llm_used": True, "error": None})
     monkeypatch.setattr(main, "ai_limiter", guard.RateLimiter(per_minute=2, per_day=0))
     client = TestClient(main.app)       # no `with`: skips the startup warm-up
     assert client.get("/api/recommend", params={"q": "  a "}).status_code == 422
@@ -72,7 +72,21 @@ def test_providers_are_cached(monkeypatch):
         def get(self, path, max_retries=5):
             calls.append(path)
             return {"results": {"IN": {"flatrate": [{"provider_name": "Netflix", "logo_path": "/n.png"}]}}}
-    monkeypatch.setattr(main, "_tmdb", FakeTMDB())
-    first = main._providers(550, "movie", "IN")
-    second = main._providers(550, "movie", "IN")
+    from app import providers
+    monkeypatch.setattr(providers, "_tmdb", FakeTMDB())
+    first = providers.providers(550, "movie", "IN")
+    second = providers.providers(550, "movie", "IN")
     assert first == second and first["stream"][0]["name"] == "Netflix" and len(calls) == 1
+
+
+def test_apps_filter_keeps_only_titles_on_those_apps(monkeypatch):
+    from app import providers
+    on = {1: ["Netflix"], 2: ["Amazon Prime Video"], 3: ["JioHotstar", "Netflix"], 4: []}
+    monkeypatch.setattr(providers, "providers", lambda tid, mt, country="IN": {
+        "stream": [{"name": n} for n in on[tid]], "rent": [], "buy": []})
+    movies = [{"tmdb_id": i, "media_type": "movie", "title": str(i)} for i in (1, 2, 3, 4)]
+    assert providers.parse_services("Netflix, prime,bogus,netflix") == ["netflix", "prime"]
+    kept = providers.keep_on_services(movies, ["netflix"], 10)
+    assert [m["tmdb_id"] for m in kept] == [1, 3] and kept[1]["on_services"] == ["netflix"]
+    assert [m["tmdb_id"] for m in providers.keep_on_services(movies, ["prime", "hotstar"], 10)] == [2, 3]
+    assert providers.keep_on_services(movies, [], 2) == movies[:2]   # no apps chosen: no filter

@@ -12,9 +12,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from app import cache, config
 from app.guard import ai_limiter, client_ip, llm_calls_today, search_limiter
 from app.keywords import multiword_keywords
-from app.recommender import recommend
+from app.recommender import SERVICE_POOL, recommend
 from app.retrieval import load_index, release_memory, search
-from app.tmdb import TMDB, TMDBError
+from app.providers import keep_on_services, parse_services, providers
+from app.tmdb import TMDBError
 from app.titles import exact_title, titles_in_query
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -71,11 +72,15 @@ def home():
 
 
 @app.get("/api/search")
-def api_search(request: Request, q: str = Query(..., max_length=1000), k: int = Query(30, ge=1, le=50)):
-    """Browse 30: embedding search only, no LLM."""
+def api_search(request: Request, q: str = Query(..., max_length=1000), k: int = Query(30, ge=1, le=50),
+               services: str | None = Query(None, max_length=200)):
+    """Browse 30: embedding search only, no LLM. services: only titles on these apps."""
     q = _clean_query(q)          # checked first, so a typo doesn't use up a visitor's limit
     search_limiter.check(client_ip(request))
+    apps = parse_services(services)
     try:
+        if apps:
+            return {"query": q, "results": keep_on_services(search(q, top_k=SERVICE_POOL), apps, k)}
         return {"query": q, "results": search(q, top_k=k)}
     except FileNotFoundError:
         raise HTTPException(503, "Index not built yet. Run: python -m scripts.build_index")
@@ -83,13 +88,15 @@ def api_search(request: Request, q: str = Query(..., max_length=1000), k: int = 
 
 @app.get("/api/recommend")
 def api_recommend(request: Request, q: str = Query(..., max_length=1000),
-                  previous: str | None = Query(None, max_length=1000)):
-    """Full pipeline: the best picks with a reason each. Rate limited per visitor."""
+                  previous: str | None = Query(None, max_length=1000),
+                  services: str | None = Query(None, max_length=200)):
+    """Full pipeline: the best picks with a reason each. Rate limited per visitor.
+    services: the visitor's apps ("netflix,prime"); only titles streaming there come back."""
     q = _clean_query(q)
     ai_limiter.check(client_ip(request))
     previous = " ".join(previous.split())[:config.MAX_QUERY_LENGTH] if previous else None
     try:
-        result = recommend(q, previous)
+        result = recommend(q, previous, parse_services(services))
     except FileNotFoundError:
         raise HTTPException(503, "Index not built yet. Run: python -m scripts.build_index")
     if result.get("error"):
@@ -97,48 +104,12 @@ def api_recommend(request: Request, q: str = Query(..., max_length=1000),
     return {"query": q, **result}
 
 
-_tmdb: TMDB | None = None
-
-
-def _tmdb_client() -> TMDB:
-    global _tmdb
-    if _tmdb is None:
-        _tmdb = TMDB()  # raises TMDBError when TMDB_API_KEY is missing
-    return _tmdb
-
-
-def _provider_list(region: dict, *keys: str) -> list[dict]:
-    seen, out = set(), []
-    for key in keys:
-        for p in sorted(region.get(key) or [], key=lambda p: p.get("display_priority", 999)):
-            if p["provider_name"] not in seen:
-                seen.add(p["provider_name"])
-                out.append({"name": p["provider_name"], "logo": p.get("logo_path")})
-    return out
-
-
-def _providers(tmdb_id: int, media_type: str, country: str) -> dict:
-    """Where to watch one title. Saved on disk for a day: platforms change rarely."""
-    key = f"providers:{media_type}:{tmdb_id}:{country}"
-    saved = cache.get(key)
-    if saved is not None:
-        return saved
-    # 2 tries, not 5: a visitor is waiting, and the page simply shows no platforms on failure
-    data = _tmdb_client().get(f"/{media_type}/{tmdb_id}/watch/providers", max_retries=2) or {}
-    region = (data.get("results") or {}).get(country) or {}
-    result = {"country": country, "link": region.get("link"),
-              "stream": _provider_list(region, "flatrate", "free", "ads"),
-              "rent": _provider_list(region, "rent"), "buy": _provider_list(region, "buy")}
-    cache.put(key, result, config.PROVIDER_CACHE_HOURS * 3600)
-    return result
-
-
 @app.get("/api/providers")
 def api_providers(id: int = Query(..., ge=1), type: Literal["movie", "tv"] = "movie",
                   country: str = Query(config.DEFAULT_COUNTRY, pattern=r"^[A-Z]{2}$")):
     """Where to watch one title (TMDB watch providers, data by JustWatch)."""
     try:
-        return _providers(id, type, country)
+        return providers(id, type, country)
     except TMDBError as e:
         log.warning("TMDB providers failed for %s %s: %s", type, id, e)
         raise HTTPException(502, "Streaming info is unavailable right now.")

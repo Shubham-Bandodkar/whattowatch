@@ -4,6 +4,7 @@ import time
 from app import cache, config
 
 from app.filters import Filters, without_filter_words
+from app.providers import keep_on_services
 from app.keywords import keyword_hits
 from app.query_rewrite import rewrite
 from app.rerank import rerank
@@ -11,34 +12,43 @@ from app.retrieval import get_movies, search_lock, search_many, similar_to
 from app.titles import exact_title, lookup_titles, titles_in_query
 
 CANDIDATES = 30
+SERVICE_POOL = 100       # with an apps filter, check this many matches for the ones on those apps
 MAX_TITLE_HITS = 6
 MAX_KEYWORD_HITS = 12   # keyword-tagged films added even when the embedding search missed them
 KEYWORD_WEIGHT = 0.08   # score boost per matching keyword (at most 2 count)
 TOP_SIMILAR = 5         # titles shown under "More like ..." after a title search
 
 
-def find_candidates(query: str, previous_query: str | None = None) -> tuple[list[dict], dict]:
+def find_candidates(query: str, previous_query: str | None = None,
+                    services: list[str] | None = None) -> tuple[list[dict], dict]:
     """Candidates for the LLM, plus debug info about how they were found."""
     full_query = f"{previous_query}. {query}" if previous_query else query
     t0 = time.perf_counter()
     rw = rewrite(full_query)
     t1 = time.perf_counter()
     with search_lock:    # one search at a time keeps memory flat; the LLM calls run in parallel
-        candidates, debug = _search(full_query, rw)
-    debug["seconds"] = {"rewrite_llm": round(t1 - t0, 2), "search": round(time.perf_counter() - t1, 2)}
+        candidates, debug = _search(full_query, rw, SERVICE_POOL if services else CANDIDATES)
+    t2 = time.perf_counter()
+    if services:   # outside the lock: these are TMDB lookups (cached for a day)
+        candidates = keep_on_services(candidates, services, CANDIDATES)
+        debug["services"] = services
+    debug["seconds"] = {"rewrite_llm": round(t1 - t0, 2), "search": round(t2 - t1, 2)}
+    if services:
+        debug["seconds"]["apps_check"] = round(time.perf_counter() - t2, 2)
     return candidates, debug
 
 
-def _search(full_query: str, rw) -> tuple[list[dict], dict]:
+def _search(full_query: str, rw, size: int = CANDIDATES) -> tuple[list[dict], dict]:
 
     # 1. Embedding search with the user's words (minus "hindi movie", which the filters
     #    cover) and the rewritten description. A wide pool, so keyword boosts can reorder it.
     filters = rw.filters
     texts = [without_filter_words(full_query), rw.search_text]
-    found = search_many(texts, top_k=100, filters=filters)
+    pool = max(100, size)
+    found = search_many(texts, top_k=pool, filters=filters)
     if not found and not filters.is_empty():  # nothing passes the filters: search everything
         filters = Filters(genres=filters.genres)
-        found = search_many(texts, top_k=100, filters=filters)
+        found = search_many(texts, top_k=pool, filters=filters)
 
     # 2. Keyword matches: films TMDB tagged "video game" etc. are added and boosted, since
     #    one-idea queries often embed poorly ("villain came out of an action game").
@@ -58,13 +68,13 @@ def _search(full_query: str, rw) -> tuple[list[dict], dict]:
 
     # Title matches always reach the LLM, but are ranked by score like everything else:
     # one-word titles ("Chemistry", "Wrestlers") match by accident more often than not.
-    candidates = sorted(found[:CANDIDATES - len(extra)] + extra, key=lambda m: m["score"], reverse=True)
+    candidates = sorted(found[:size - len(extra)] + extra, key=lambda m: m["score"], reverse=True)
     debug = {"search_text": rw.search_text, "suggested_titles": rw.titles, "keywords": rw.keywords, "filters": filters.describe(),
              "title_matches": [m["title"] for m in extra]}
     return candidates, debug
 
 
-def title_result(query: str) -> dict | None:
+def title_result(query: str, services: list[str] | None = None) -> dict | None:
     """When the query is just a title ("kal ho na ho"), show that title first, then the
     closest titles in story and feel. Instant and uses no LLM call."""
     ids = exact_title(query)
@@ -75,35 +85,39 @@ def title_result(query: str) -> dict | None:
     matches = [{**found[i], "match": "title", "reason": None} for i in ids if i in found]
     if not matches:
         return None
-    similar = similar_to(matches[0]["id"], top_k=TOP_SIMILAR, exclude={m["id"] for m in matches})
+    # The title itself always shows (it was asked for by name); "More like" respects the apps filter
+    similar = similar_to(matches[0]["id"], top_k=SERVICE_POOL // 2 if services else TOP_SIMILAR,
+                         exclude={m["id"] for m in matches})
+    similar = keep_on_services(similar, services or [], TOP_SIMILAR)
     movies = matches + [{**m, "match": "similar", "reason": None} for m in similar]
     debug = {"title_matches": [m["title"] for m in matches], "seconds": {"search": round(time.perf_counter() - t, 2)}}
     return {"movies": movies, "llm_used": False, "error": None, "title_search": True, "debug": debug}
 
 
-def recommend(query: str, previous_query: str | None = None) -> dict:
+def recommend(query: str, previous_query: str | None = None, services: list[str] | None = None) -> dict:
     if not previous_query:          # a follow-up ("but funnier") is never a title search
-        result = title_result(query)
+        result = title_result(query, services)
         if result:
             return result
-    return _cached_recommend(query, previous_query)
+    return _cached_recommend(query, previous_query, services or [])
 
 
-def _cached_recommend(query: str, previous_query: str | None = None) -> dict:
+def _cached_recommend(query: str, previous_query: str | None, services: list[str]) -> dict:
     """Same request again (ignoring case and spacing) is answered from the disk cache:
     instant, and no LLM calls. Only answers where the LLM worked are kept."""
-    key = "answer:" + " ".join(query.lower().split()) + "|" + " ".join((previous_query or "").lower().split())
+    key = ("answer:" + " ".join(query.lower().split()) + "|" + " ".join((previous_query or "").lower().split())
+           + ("|apps:" + ",".join(sorted(services)) if services else ""))
     saved = cache.get(key)
     if saved is not None:
         return {**saved, "cached": True}
-    result = _recommend(query, previous_query)
+    result = _recommend(query, previous_query, services)
     if result["llm_used"]:            # don't keep fallback answers: retry the LLM next time
         cache.put(key, result, config.ANSWER_CACHE_DAYS * 86400)
     return result
 
 
-def _recommend(query: str, previous_query: str | None = None) -> dict:
-    candidates, debug = find_candidates(query, previous_query)
+def _recommend(query: str, previous_query: str | None = None, services: list[str] | None = None) -> dict:
+    candidates, debug = find_candidates(query, previous_query, services)
     t = time.perf_counter()
     result = rerank(query, candidates, previous_query)
     debug["seconds"]["pick_llm"] = round(time.perf_counter() - t, 2)

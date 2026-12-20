@@ -1,0 +1,81 @@
+"""Where to watch a title (TMDB watch providers, data by JustWatch), and the "my apps" filter."""
+import logging
+from concurrent.futures import ThreadPoolExecutor
+
+from app import cache, config
+from app.tmdb import TMDB, TMDBError
+
+log = logging.getLogger("plotline")
+
+# The apps a visitor can pick, and how each shows up in TMDB's provider names.
+# Names, not ids: TMDB renames and merges services (Hotstar + JioCinema -> JioHotstar).
+SERVICES = {
+    "netflix": ("Netflix", ["netflix"]),
+    "prime": ("Prime Video", ["amazon prime video"]),
+    "hotstar": ("JioHotstar", ["hotstar", "jiocinema", "jio cinema"]),
+    "zee5": ("Zee5", ["zee5"]),
+    "sonyliv": ("SonyLIV", ["sony liv", "sonyliv"]),
+    "apple": ("Apple TV", ["apple tv"]),
+}
+LOOKUP_THREADS = 8   # TMDB lookups at once when filtering candidates
+LIVE_REQUESTS_PER_SECOND = 40   # TMDB allows about 50 a second; a visitor is waiting
+
+_tmdb: TMDB | None = None
+
+
+def _tmdb_client() -> TMDB:
+    global _tmdb
+    if _tmdb is None:
+        _tmdb = TMDB(requests_per_second=LIVE_REQUESTS_PER_SECOND)  # raises TMDBError when TMDB_API_KEY is missing
+    return _tmdb
+
+
+def _provider_list(region: dict, *keys: str) -> list[dict]:
+    seen, out = set(), []
+    for key in keys:
+        for p in sorted(region.get(key) or [], key=lambda p: p.get("display_priority", 999)):
+            if p["provider_name"] not in seen:
+                seen.add(p["provider_name"])
+                out.append({"name": p["provider_name"], "logo": p.get("logo_path")})
+    return out
+
+
+def providers(tmdb_id: int, media_type: str, country: str = config.DEFAULT_COUNTRY) -> dict:
+    """Where to watch one title. Saved on disk for a day: platforms change rarely."""
+    key = f"providers:{media_type}:{tmdb_id}:{country}"
+    saved = cache.get(key)
+    if saved is not None:
+        return saved
+    # 2 tries, not 5: a visitor is waiting, and the page simply shows no platforms on failure
+    data = _tmdb_client().get(f"/{media_type}/{tmdb_id}/watch/providers", max_retries=2) or {}
+    region = (data.get("results") or {}).get(country) or {}
+    result = {"country": country, "link": region.get("link"),
+              "stream": _provider_list(region, "flatrate", "free", "ads"),
+              "rent": _provider_list(region, "rent"), "buy": _provider_list(region, "buy")}
+    cache.put(key, result, config.PROVIDER_CACHE_HOURS * 3600)
+    return result
+
+
+def parse_services(text: str | None) -> list[str]:
+    """"netflix,prime" -> ["netflix", "prime"]; unknown names are ignored."""
+    return [s for s in dict.fromkeys((text or "").lower().replace(" ", "").split(",")) if s in SERVICES]
+
+
+def streams_on(movie: dict, services: list[str]) -> list[str]:
+    """Which of the chosen apps stream this title (included in the plan, not rent or buy)."""
+    try:
+        names = [p["name"].lower() for p in providers(movie["tmdb_id"], movie["media_type"])["stream"]]
+    except TMDBError as e:
+        log.warning("Provider lookup failed for %s: %s", movie.get("title"), e)
+        return []
+    return [s for s in services if any(alias in n for n in names for alias in SERVICES[s][1])]
+
+
+def keep_on_services(movies: list[dict], services: list[str], limit: int) -> list[dict]:
+    """The first `limit` movies that stream on one of the chosen apps, in the same order.
+    Each kept movie gets "on_services": the chosen apps it is on."""
+    if not services:
+        return movies[:limit]
+    with ThreadPoolExecutor(LOOKUP_THREADS) as pool:
+        found = list(pool.map(lambda m: streams_on(m, services), movies))
+    return [{**m, "on_services": on} for m, on in zip(movies, found) if on][:limit]
