@@ -164,6 +164,20 @@
   }
   .pick::after { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; background: linear-gradient(90deg, rgba(19,19,27,.55), rgba(19,19,27,.92) 45%); }
   .pick > * { position: relative; z-index: 1; }
+  .pick > .heart { position: absolute; top: 12px; right: 12px; z-index: 2; }
+  .heart {
+    width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line-2); background: rgba(10, 10, 15, .55);
+    color: var(--muted); cursor: pointer; font-size: 18px; line-height: 1; display: inline-grid; place-items: center;
+    transition: color .15s, background .15s, border-color .15s, transform .15s;
+  }
+  .heart:hover { color: var(--text); border-color: rgba(255, 122, 69, .6); }
+  .heart[aria-pressed="true"] { color: #ff5a6e; border-color: rgba(255, 90, 110, .6); background: rgba(255, 90, 110, .14); }
+  .heart:active { transform: scale(.9); }
+  .pick h2 { padding-right: 44px; }
+  .wl-btn { font-size: 13px; color: var(--muted); border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+  .wl-btn:hover { color: var(--text); border-color: var(--line-2); }
+  .wl-btn b { color: #ff5a6e; font-weight: 600; }
+  .top-right { display: flex; align-items: center; gap: 14px; }
   .pick .poster { width: 150px; }
   .pick-body { min-width: 0; display: flex; flex-direction: column; }
   .rank { font-family: var(--serif); font-style: italic; font-size: 20px; color: var(--accent); line-height: 1; margin-bottom: 6px; }
@@ -277,7 +291,10 @@
       <span class="logo-mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg></span>
       Plotline
     </a>
-    <span class="top-note">Movies &amp; shows, matched to your mood</span>
+    <div class="top-right">
+      <span class="top-note">Movies &amp; shows, matched to your mood</span>
+      <button type="button" class="wl-btn" id="wl-open" title="Titles you saved on this device">♥ Watchlist <b id="wl-count"></b></button>
+    </div>
   </header>
 
   <section class="hero">
@@ -432,6 +449,53 @@ const titleId = m => `${m.media_type}-${m.tmdb_id ?? Math.abs(m.id)}`;
 
 // Streaming platforms (loaded per title; hidden if unavailable)
 const provCache = new Map();
+// Watchlist: saved in this browser (localStorage), so it survives reloads and restarts.
+// Nothing is sent to the server. Per device and per browser; clearing site data empties it.
+const WL_KEY = "plotline.watchlist";
+const WL_FIELDS = ["id", "tmdb_id", "media_type", "title", "year", "poster_path", "rating", "vote_count",
+                   "runtime", "genres", "language", "overview", "seasons", "episodes"];
+let watchlist = [];
+try { watchlist = JSON.parse(localStorage.getItem(WL_KEY) || "[]").filter(m => m && m.id && m.title); } catch {}
+let showingWatchlist = false;
+const isSaved = m => watchlist.some(w => w.id === m.id);
+function saveWatchlist() {
+  try { localStorage.setItem(WL_KEY, JSON.stringify(watchlist)); } catch {}
+  $("wl-count").textContent = watchlist.length ? watchlist.length : "";
+}
+function toggleSaved(m) {
+  if (isSaved(m)) watchlist = watchlist.filter(w => w.id !== m.id);
+  else watchlist.unshift(Object.fromEntries(WL_FIELDS.map(k => [k, m[k] ?? null])));
+  saveWatchlist();
+}
+const heartBtn = (m, i) => `<button type="button" class="heart" data-i="${i}" aria-pressed="${isSaved(m)}"
+  aria-label="${isSaved(m) ? "Remove from" : "Save to"} watchlist" title="${isSaved(m) ? "Saved. Tap to remove" : "Save to watchlist"}">${isSaved(m) ? "♥" : "♡"}</button>`;
+function bindHearts(list, root = document) {
+  root.querySelectorAll(".heart").forEach(b => b.onclick = () => {
+    const m = list[+b.dataset.i];
+    toggleSaved(m);
+    const on = isSaved(m);
+    b.setAttribute("aria-pressed", on); b.textContent = on ? "♥" : "♡";
+    b.title = on ? "Saved. Tap to remove" : "Save to watchlist";
+    b.setAttribute("aria-label", `${on ? "Remove from" : "Save to"} watchlist`);
+    if (showingWatchlist && !on) openWatchlist();    // removed from the list being viewed
+  });
+}
+function openWatchlist() {
+  showingWatchlist = true;
+  if (inflight) inflight.abort();
+  document.body.classList.add("has-results");
+  $("notice").innerHTML = "";
+  $("status").innerHTML = `<span class="count"><b>Your watchlist</b> · ${watchlist.length} ${watchlist.length === 1 ? "title" : "titles"}, saved on this device</span>`;
+  if (!watchlist.length) {
+    renderMessage("♡", "Your watchlist is empty", "Tap the heart on any pick to save it here. It stays in this browser, even after you close it.");
+    return;
+  }
+  renderPicks(watchlist.map(m => ({...m, match: "saved"})));
+  window.scrollTo({top: 0, behavior: "smooth"});
+}
+$("wl-open").onclick = openWatchlist;
+saveWatchlist();
+
 // Trailers: a button appears only when TMDB has one; it plays here, in a pop-up
 function loadTrailer(m, el) {
   fetch(`/api/trailer?id=${m.tmdb_id ?? Math.abs(m.id)}&type=${m.media_type || "movie"}`)
@@ -481,9 +545,10 @@ function renderPicks(list) {
     ${i === firstLoose ? `<div class="loose-divider">${i === 0 ? "No exact match. These are the closest in feel" : "Not an exact match, but close in feel"}</div>` : ""}
     ${i === firstSimilar ? `<div class="loose-divider">More like ${esc(list[0].title)}</div>` : ""}
     <article class="pick${m.match === "loose" ? " loose" : ""}${m.match === "title" ? " title-hit" : ""}" style="--poster:${m.poster_path ? `url('${IMG}w185${esc(m.poster_path)}')` : "none"};animation-delay:${i * 70}ms">
+      ${heartBtn(m, i)}
       ${poster(m)}
       <div class="pick-body">
-        <div class="rank">${m.match === "title" ? "Title match" : m.match === "similar" ? `Similar · ${i + 1 - firstSimilar}` : `No. ${i + 1}`}</div>
+        <div class="rank">${m.match === "saved" ? "Saved" : m.match === "title" ? "Title match" : m.match === "similar" ? `Similar · ${i + 1 - firstSimilar}` : `No. ${i + 1}`}</div>
         <h2>${esc(m.title)} <span class="yr">${m.year ? `(${esc(m.year)})` : ""}</span></h2>
         ${metaTags(m)}
         ${m.reason ? `<p class="why"><b>${m.match === "loose" ? "How it's related" : "Why you'll like it"}</b>${esc(m.reason)}</p>` : ""}
@@ -497,6 +562,7 @@ function renderPicks(list) {
     </article>`).join("")}</div>`;
   document.querySelectorAll(".pick .providers").forEach(el => loadProviders(list[+el.dataset.i], el));
   document.querySelectorAll(".pick .trailer-slot").forEach(el => loadTrailer(list[+el.dataset.i], el));
+  bindHearts(list, $("results"));
 }
 
 function renderGrid(list) {
@@ -522,11 +588,12 @@ function openDetail(m) {
       ${m.reason ? `<p class="why"><b>Why you'll like it</b>${esc(m.reason)}</p>` : ""}
       <p class="overview">${esc(m.overview)}</p>
       <div class="pick-foot"><div class="providers" id="detail-prov"></div>
-        <div class="foot-actions"><span class="trailer-slot" id="detail-trailer"></span>
+        <div class="foot-actions">${heartBtn(m, 0)}<span class="trailer-slot" id="detail-trailer"></span>
           <a class="link-btn" href="${tmdbUrl(m)}" target="_blank" rel="noopener">More on TMDB ↗</a></div></div>
     </div>`;
   loadProviders(m, $("detail-prov"));
   loadTrailer(m, $("detail-trailer"));
+  bindHearts([m], $("detail-body"));
   $("detail").showModal();
 }
 $("detail").addEventListener("click", e => { if (e.target === $("detail")) $("detail").close(); });
@@ -573,6 +640,7 @@ async function run() {
   if (inflight) inflight.abort();
   inflight = new AbortController();
   const ai = mode === "ai";
+  showingWatchlist = false;
   document.body.classList.add("has-results");
   $("go").disabled = true;
   renderLoading();
