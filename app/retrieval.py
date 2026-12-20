@@ -21,6 +21,8 @@ IDS_PATH = config.DB_PATH.parent / "movie_ids.npy"
 POPULARITY_WEIGHT = 0.12
 RATING_WEIGHT = 0.05
 GENRE_WEIGHT = 0.12      # boost for films tagged with a genre the user asked for ("sci-fi")
+SAME_LANGUAGE_WEIGHT = 0.08   # "More like this": same original language
+SHARED_GENRE_WEIGHT = 0.03    # ... and per shared genre (at most 2)
 POOL_SIZE = 300          # nearest neighbours to re-score before cutting to top_k
 
 # One search at a time. Each search briefly needs ~20-40 MB (model run + score arrays); eight at
@@ -170,3 +172,27 @@ def _get_movies(movie_ids: list[int], query: str, genres: list[str] | None = Non
     q = embed_query(query)[0]
     by_id = {m: float(vectors[position[m]].astype("float32") @ q) for m in movie_ids if m in position}
     return _movies_with_scores(by_id, genres)
+
+
+def similar_to(movie_id: int, top_k: int = 5, exclude: set[int] | None = None) -> list[dict]:
+    """Titles closest in story and feel to one title, using its own vector (no LLM needed)."""
+    with search_lock:
+        vectors, ids = load_index()
+        where = np.nonzero(ids == movie_id)[0]
+        if not len(where):
+            return []
+        q = vectors[where[0]].astype("float32")
+        sims = _similarities(vectors, None, q)
+        best = np.argsort(-sims)[:POOL_SIZE]
+        skip = (exclude or set()) | {movie_id}
+        by_id = {int(ids[p]): float(sims[p]) for p in best if int(ids[p]) not in skip}
+        with _db() as conn:
+            src = conn.execute("SELECT original_language, genres FROM movies WHERE id = ?", (movie_id,)).fetchone()
+        results = _movies_with_scores(by_id)
+    # Story similarity alone mixes in far-off picks (Kal Ho Naa Ho -> Friends), so titles in
+    # the same language and genres rank higher.
+    src_genres = set(json.loads(src["genres"] or "[]"))
+    for m in results:
+        m["score"] = round(m["score"] + SAME_LANGUAGE_WEIGHT * (m["language"] == src["original_language"])
+                           + SHARED_GENRE_WEIGHT * min(len(src_genres & set(m["genres"])), 2), 4)
+    return sorted(results, key=lambda m: m["score"], reverse=True)[:top_k]

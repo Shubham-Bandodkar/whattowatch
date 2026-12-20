@@ -22,6 +22,7 @@ COMMON_WORD_SHARE = 0.001  # words in more than 0.1% of overviews ("prince", "lo
 def normalize(text: str) -> str:
     text = unicodedata.normalize("NFKD", text)
     text = "".join(c for c in text if not unicodedata.combining(c)).lower()
+    text = re.sub(r"['’]", "", text)   # "don't" -> "dont", "schindler's" -> "schindlers"
     text = re.sub(r"[^a-z0-9 ]+", " ", text)
     for a, b in (("sh", "s"), ("ph", "f"), ("aa", "a"), ("ee", "i"), ("oo", "u"), ("w", "v")):
         text = text.replace(a, b)
@@ -79,3 +80,72 @@ def lookup_titles(guesses: list[str], limit_each: int = 1) -> list[int]:
             if mid not in found:
                 found.append(mid)
     return found
+
+
+# Words people add around a title: "kal ho naa ho movie", "watch money heist series 2017"
+FILLER = re.compile(r"^(?:watch |movie |film |show )+|(?: (?:the )?(?:movie|film|tv show|show|web series|series|season \d+))+$|(?: (?:19|20)\d\d)$")
+EXACT_SCORE = 92          # whole query vs whole title; allows small spelling differences
+MIN_PREFIX_VOTES = 20     # a title matched by its start only must be known at all
+OTHER_VERSION_SHARE = 0.02 # another film with the same title shows if it has 2% of the main one's votes
+WELL_KNOWN_VOTES = 300    # a title made only of everyday words needs this many votes to count
+
+
+@lru_cache(maxsize=1)
+def _short_titles() -> list[str]:
+    """Titles cut at a colon or dash: "Lagaan: Once Upon a Time in India" -> "lagaan".
+    Titles without one are left empty, so they only match through the full title."""
+    conn = sqlite3.connect(config.DB_PATH)
+    raw = [t for (t,) in conn.execute("SELECT title FROM movies")]
+    conn.close()
+    out = []
+    for t in raw:
+        short = re.split(r":| - | \u2013 ", t, maxsplit=1)
+        out.append(normalize(short[0]) if len(short) > 1 else "")
+    return out
+
+
+def exact_title(query: str, limit: int = 3) -> list[int]:
+    """Movie ids when the whole query is a title ("kal ho na ho" -> Kal Ho Naa Ho), best known first.
+
+    Empty when the query reads like a description. A title made only of everyday words
+    ("Romantic Comedy", "Love") counts only when it is well known, so "romantic comedy"
+    still gets normal recommendations."""
+    text = normalize(query)
+    year_m = re.search(r"\b((?:19|20)\d\d)$", text)
+    year = int(year_m.group(1)) if year_m else None
+    for _ in range(3):   # filler can be at both ends
+        text = FILLER.sub("", text).strip()
+    if len(text) < 2 or len(text.split()) > 8:
+        return []
+    ids, titles, years, votes, common = _catalog()
+    everyday = all(w in common for w in text.split())
+
+    def usable(i):   # a title of everyday words must be well known, or the year asked for
+        return not everyday or votes[i] >= WELL_KNOWN_VOTES or years[i] == year
+
+    # 1. The whole title matches: "kal ho na ho" -> "Kal Ho Naa Ho"
+    #    With or without a leading "the": "avengers" -> "The Avengers", not "Avenger"
+    variants = [text, text[4:] if text.startswith("the ") else "the " + text]
+    best: dict[int, float] = {}
+    for v in variants:
+        for _, score, i in process.extract(v, titles, scorer=fuzz.ratio, score_cutoff=EXACT_SCORE, limit=10):
+            if usable(i):
+                best[i] = max(best.get(i, 0), score)
+    hits = [(None, score, i) for i, score in best.items()]
+    if hits:
+        # Closest spelling first, then the asked-for year, then the better-known version
+        hits.sort(key=lambda h: (round(h[1]), years[h[2]] == year, votes[h[2]]), reverse=True)
+        # Other versions only when they match as closely ("The Office" 2005 and 2001, not "3 Idiotas")
+        # and are not obscure next to the main one (skips the 1973 "Matrix" after "The Matrix")
+        top = hits[0]
+        return [ids[h[2]] for h in hits if round(h[1]) == round(top[1])
+                and (h is top or votes[h[2]] >= max(MIN_PREFIX_VOTES, OTHER_VERSION_SHARE * votes[top[2]]))][:limit]
+
+    # 2. The start of a title: "lagaan" -> "Lagaan: Once Upon a Time in India",
+    #    "harry potter" -> the Harry Potter films. Best known first.
+    found = {h[2] for h in process.extract(text, _short_titles(), scorer=fuzz.ratio, score_cutoff=EXACT_SCORE, limit=10)}
+    if len(text) >= 5:
+        found |= {i for i, t in enumerate(titles) if t.startswith(text + " ")}
+    found = [i for i in found if usable(i) and votes[i] >= MIN_PREFIX_VOTES]
+    found.sort(key=lambda i: (years[i] == year, votes[i]), reverse=True)
+    return [ids[i] for i in found[:limit]]

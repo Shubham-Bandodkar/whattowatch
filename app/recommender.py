@@ -7,13 +7,14 @@ from app.filters import Filters, without_filter_words
 from app.keywords import keyword_hits
 from app.query_rewrite import rewrite
 from app.rerank import rerank
-from app.retrieval import get_movies, search_lock, search_many
-from app.titles import lookup_titles, titles_in_query
+from app.retrieval import get_movies, search_lock, search_many, similar_to
+from app.titles import exact_title, lookup_titles, titles_in_query
 
 CANDIDATES = 30
 MAX_TITLE_HITS = 6
 MAX_KEYWORD_HITS = 12   # keyword-tagged films added even when the embedding search missed them
 KEYWORD_WEIGHT = 0.08   # score boost per matching keyword (at most 2 count)
+TOP_SIMILAR = 5         # titles shown under "More like ..." after a title search
 
 
 def find_candidates(query: str, previous_query: str | None = None) -> tuple[list[dict], dict]:
@@ -63,7 +64,32 @@ def _search(full_query: str, rw) -> tuple[list[dict], dict]:
     return candidates, debug
 
 
+def title_result(query: str) -> dict | None:
+    """When the query is just a title ("kal ho na ho"), show that title first, then the
+    closest titles in story and feel. Instant and uses no LLM call."""
+    ids = exact_title(query)
+    if not ids:
+        return None
+    t = time.perf_counter()
+    found = {m["id"]: m for m in get_movies(ids, query)}
+    matches = [{**found[i], "match": "title", "reason": None} for i in ids if i in found]
+    if not matches:
+        return None
+    similar = similar_to(matches[0]["id"], top_k=TOP_SIMILAR, exclude={m["id"] for m in matches})
+    movies = matches + [{**m, "match": "similar", "reason": None} for m in similar]
+    debug = {"title_matches": [m["title"] for m in matches], "seconds": {"search": round(time.perf_counter() - t, 2)}}
+    return {"movies": movies, "llm_used": False, "error": None, "title_search": True, "debug": debug}
+
+
 def recommend(query: str, previous_query: str | None = None) -> dict:
+    if not previous_query:          # a follow-up ("but funnier") is never a title search
+        result = title_result(query)
+        if result:
+            return result
+    return _cached_recommend(query, previous_query)
+
+
+def _cached_recommend(query: str, previous_query: str | None = None) -> dict:
     """Same request again (ignoring case and spacing) is answered from the disk cache:
     instant, and no LLM calls. Only answers where the LLM worked are kept."""
     key = "answer:" + " ".join(query.lower().split()) + "|" + " ".join((previous_query or "").lower().split())

@@ -15,7 +15,7 @@ from app.keywords import multiword_keywords
 from app.recommender import recommend
 from app.retrieval import load_index, release_memory, search
 from app.tmdb import TMDB, TMDBError
-from app.titles import titles_in_query
+from app.titles import exact_title, titles_in_query
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("whattowatch")
@@ -30,6 +30,7 @@ def warm_up():
     search("warm up", top_k=1)  # loads the embedding model so the first real search is fast
     titles_in_query("warm up")   # builds the title-matching catalog (~2 s) before the first visitor
     multiword_keywords()         # and the TMDB keyword list (~1 s)
+    exact_title("warm up")       # and the short titles used for direct title searches
 
 
 @app.middleware("http")

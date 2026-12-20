@@ -119,3 +119,32 @@ def test_filter_words_are_dropped_from_search_text():
     from app.filters import without_filter_words
     assert without_filter_words("Hindi movie where villan came out of a game") == "where villan came out of a game"
     assert without_filter_words("hindi") == "hindi"
+
+
+# Direct title searches: typing a name shows that title first, without an LLM call
+from app import recommender  # noqa: E402
+def test_typed_title_is_shown_first():
+    for q, title in [("kal ho na ho", "Kal Ho Naa Ho"), ("Kal Ho Naa Ho movie", "Kal Ho Naa Ho"),
+                     ("lagaan", "Lagaan: Once Upon a Time in India"), ("avengers", "The Avengers"),
+                     ("dark knight", "The Dark Knight")]:
+        r = recommender.title_result(q)
+        assert r and r["movies"][0]["title"] == title and r["movies"][0]["match"] == "title", q
+        assert any(m["match"] == "similar" for m in r["movies"])
+
+
+def test_year_picks_the_right_version():
+    assert recommender.title_result("don 1978")["movies"][0]["year"] == 1978
+
+
+def test_descriptions_are_not_title_searches():
+    for q in ["romantic comedy", "boxing", "father trains daughters for a boxing match", "hindi sci-fi"]:
+        assert recommender.title_result(q) is None, q
+
+
+def test_title_search_skips_the_llm(monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("LLM called")
+    monkeypatch.setattr(recommender, "rewrite", boom)
+    monkeypatch.setattr(recommender, "rerank", boom)
+    r = recommender.recommend("kal ho na ho")
+    assert r["title_search"] and r["movies"][0]["title"] == "Kal Ho Naa Ho"

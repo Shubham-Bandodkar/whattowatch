@@ -401,12 +401,14 @@ function loadProviders(m, el) {
 // Rendering
 function renderPicks(list) {
   const firstLoose = list.findIndex(m => m.match === "loose");
+  const firstSimilar = list.findIndex(m => m.match === "similar");
   $("results").innerHTML = `<div class="picks">${list.map((m, i) => `
     ${i === firstLoose ? `<div class="loose-divider">${i === 0 ? "No exact match. These are the closest in feel" : "Not an exact match, but close in feel"}</div>` : ""}
-    <article class="pick${m.match === "loose" ? " loose" : ""}" style="--poster:${m.poster_path ? `url('${IMG}w185${esc(m.poster_path)}')` : "none"};animation-delay:${i * 70}ms">
+    ${i === firstSimilar ? `<div class="loose-divider">More like ${esc(list[0].title)}</div>` : ""}
+    <article class="pick${m.match === "loose" ? " loose" : ""}${m.match === "title" ? " title-hit" : ""}" style="--poster:${m.poster_path ? `url('${IMG}w185${esc(m.poster_path)}')` : "none"};animation-delay:${i * 70}ms">
       ${poster(m)}
       <div class="pick-body">
-        <div class="rank">No. ${i + 1}</div>
+        <div class="rank">${m.match === "title" ? "Title match" : m.match === "similar" ? `Similar · ${i + 1 - firstSimilar}` : `No. ${i + 1}`}</div>
         <h2>${esc(m.title)} <span class="yr">${m.year ? `(${esc(m.year)})` : ""}</span></h2>
         ${metaTags(m)}
         ${m.reason ? `<p class="why"><b>${m.match === "loose" ? "How it's related" : "Why you'll like it"}</b>${esc(m.reason)}</p>` : ""}
@@ -479,7 +481,8 @@ function renderDebug(data) {
   const d = data.debug;
   if (!d) return "";
   const rows = [["Searched for", d.search_text], ["Filters", d.filters], ["Title matches", (d.title_matches || []).join(", ")],
-    ["Time", d.seconds ? `understanding ${d.seconds.rewrite_llm}s · search ${d.seconds.search}s · picking ${d.seconds.pick_llm}s` : ""]].filter(r => r[1]);
+    ["Time", !d.seconds ? "" : d.seconds.rewrite_llm === undefined ? `title search ${d.seconds.search}s, no AI needed`
+      : `understanding ${d.seconds.rewrite_llm}s · search ${d.seconds.search}s · picking ${d.seconds.pick_llm}s`]].filter(r => r[1]);
   return rows.length ? `<details class="debug"><summary>How we searched ▾</summary><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl></details>` : "";
 }
 
@@ -510,8 +513,11 @@ async function run() {
     const list = (ai ? data.movies : data.results) || [];
     lastList = list;
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
-    $("status").innerHTML = `<span class="count"><b>${list.length}</b> ${ai ? (list.length === 1 ? "pick" : "picks") : "matches"} for “${esc(text.length > 60 ? text.slice(0, 60) + "…" : text)}” · ${secs}s</span>${ai ? renderDebug(data) : ""}`;
-    $("notice").innerHTML = ai && !data.llm_used && list.length
+    $("status").innerHTML = (ai && data.title_search
+      ? `<span class="count">Found <b>${esc(list[0].title)}</b>, plus ${list.filter(m => m.match === "similar").length} like it · ${secs}s</span>`
+      : `<span class="count"><b>${list.length}</b> ${ai ? (list.length === 1 ? "pick" : "picks") : "matches"} for “${esc(text.length > 60 ? text.slice(0, 60) + "…" : text)}” · ${secs}s</span>`)
+      + (ai ? renderDebug(data) : "");
+    $("notice").innerHTML = ai && !data.llm_used && !data.title_search && list.length
       ? `<div class="notice">${/Daily AI limit/.test(data.error || "")
           ? "We've used today's AI picks, so these are the closest search matches. AI picks are back tomorrow."
           : "AI picks aren't available right now, so these are the closest search matches."}</div>` : "";
