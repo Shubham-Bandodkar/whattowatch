@@ -214,6 +214,7 @@
   .pick-foot { margin-top: auto; padding-top: 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
   .link-btn { font-size: 13px; color: var(--muted); text-decoration: none; display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); padding: 6px 12px; border-radius: 999px; background: transparent; cursor: pointer; }
   .link-btn:hover { color: var(--text); border-color: var(--line-2); }
+  .link-btn, .seg button, .surprise-btn, .apps button, .wl-btn { white-space: nowrap; }
   .pick.still { animation: none; }
 
   /* Providers */
@@ -325,8 +326,47 @@
     .pick h2 { font-size: 18px; }
     .overview { -webkit-line-clamp: 4; }
     .grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 18px 12px; }
-    .sheet { grid-template-columns: 1fr; padding: 16px; }
-    .sheet .poster { width: 140px; }
+    .pick h2 { padding-right: 40px; }
+    /* Card buttons: even rows that fill the width instead of squashed pills */
+    .pick-foot { gap: 10px; }
+    .foot-actions { margin-left: 0; width: 100%; flex-wrap: wrap; gap: 6px; }
+    .foot-actions > * { flex: 1 1 auto; }
+    .foot-actions .trailer-slot { display: flex; }
+    .foot-actions .trailer-slot:empty { display: none; }
+    .foot-actions .link-btn { flex: 1 1 auto; justify-content: center; padding: 8px 10px; font-size: 12.5px; }
+    .m-hide { display: none; }
+    .foot-actions > .heart { flex: none; }
+    /* Search panel: one row of controls, apps scroll sideways */
+    .search-foot { flex-wrap: nowrap; }
+    .foot-left { flex-wrap: nowrap; gap: 6px; width: 100%; }
+    .seg button { padding: 6px 10px; }
+    .surprise-btn { padding: 7px 11px; margin-left: auto; }
+    .apps { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -6px; padding: 8px 6px 4px; }
+    .apps::-webkit-scrollbar, .chips::-webkit-scrollbar { display: none; }
+    .apps > * { flex: none; }
+    /* Detail pop-up: poster beside the title, everything else full width */
+    dialog { width: calc(100% - 16px); max-height: calc(100dvh - 24px); }
+    .sheet { grid-template-columns: 104px 1fr; gap: 12px 14px; padding: 14px; align-items: start; }
+    .sheet .poster { width: 104px; grid-row: 1 / span 2; }
+    .sheet .pick-body { display: contents; }
+    .sheet .pick-body > h2, .sheet .pick-body > .meta { grid-column: 2; }
+    .sheet .pick-body > .why, .sheet .pick-body > .overview, .sheet .pick-body > .pick-foot { grid-column: 1 / -1; margin-top: 0; }
+    .sheet h2 { font-size: 20px; padding-right: 36px; }
+    .sheet .meta { margin-top: 0; }
+    .share-menu { max-width: calc(100vw - 24px); }
+  }
+  @media (max-width: 380px) {
+    .sm-hide { display: none; }
+    .seg button { padding: 6px 8px; font-size: 12.5px; }
+    .surprise-btn { padding: 7px 9px; font-size: 12.5px; }
+    .logo { font-size: 16px; }
+    .wl-btn { padding: 6px 10px; }
+    .pick, .skel-pick { grid-template-columns: 84px 1fr; }
+    .pick .poster { width: 84px; }
+  }
+  @media (max-width: 350px) { .xs-hide { display: none; } }
+  @media (min-width: 641px) {
+    .sheet h2 { padding-right: 36px; }
   }
 </style>
 </head>
@@ -368,7 +408,7 @@
             <button type="button" id="mode-ai" aria-pressed="true" title="AI picks the best 5 and says why">✦ Top 5 picks</button>
             <button type="button" id="mode-all" aria-pressed="false" title="The raw top 30 matches">Browse 30</button>
           </div>
-          <button type="button" class="surprise-btn" id="surprise-open" title="One random, well-rated pick for a mood">🎲 Surprise me</button>
+          <button type="button" class="surprise-btn" id="surprise-open" aria-label="Surprise me" title="One random, well-rated pick for a mood">🎲<span class="xs-hide"> Surprise</span><span class="sm-hide"> me</span></button>
         </div>
         <span class="hint"><kbd>Enter</kbd> to search · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line</span>
       </div>
@@ -547,9 +587,11 @@ function setRefining(prev) {
   previous = prev;
   $("refining").classList.toggle("on", !!prev);
   $("refining-q").textContent = prev ? `“${prev.length > 70 ? prev.slice(0, 70) + "…" : prev}”` : "";
-  q.placeholder = prev ? "Not quite? e.g. more recent, less scary, only TV shows" : "e.g. a slow-burn thriller set in a small town, nothing too gory";
+  q.placeholder = prev ? "Not quite? e.g. more recent, less scary, only TV shows"
+    : matchMedia("(max-width: 640px)").matches ? "e.g. a slow-burn small-town thriller" : "e.g. a slow-burn thriller set in a small town, nothing too gory";
 }
 $("refine-clear").onclick = () => { setRefining(null); q.value = ""; autosize(); q.focus(); };
+if (!previous) setRefining(null);  // shorter placeholder on phones
 
 $("f").addEventListener("submit", e => { e.preventDefault(); run(); });
 
@@ -761,7 +803,7 @@ function renderPicks(list, backups, freshIndex) {
           <div class="foot-actions"><span class="trailer-slot" data-i="${i}"></span>
             <button type="button" class="link-btn share-one" data-i="${i}" title="Share this title">↗ Share</button>
             ${swapping && m.match !== "title" ? `<button type="button" class="link-btn not-this" data-i="${i}" title="Swap for the next best match">✕ Not this</button>` : ""}
-            <a class="link-btn" href="${tmdbUrl(m)}" target="_blank" rel="noopener">More on TMDB ↗</a></div>
+            <a class="link-btn" href="${tmdbUrl(m)}" target="_blank" rel="noopener"><span><span class="m-hide">More on </span>TMDB ↗</span></a></div>
         </div>
       </div>
     </article>`).join("")}</div>`;
@@ -796,7 +838,7 @@ function openDetail(m) {
       <p class="overview">${esc(m.overview)}</p>
       <div class="pick-foot"><div class="providers" id="detail-prov"></div>
         <div class="foot-actions">${heartBtn(m, 0)}<span class="trailer-slot" id="detail-trailer"></span>
-          <a class="link-btn" href="${tmdbUrl(m)}" target="_blank" rel="noopener">More on TMDB ↗</a></div></div>
+          <a class="link-btn" href="${tmdbUrl(m)}" target="_blank" rel="noopener"><span><span class="m-hide">More on </span>TMDB ↗</span></a></div></div>
     </div>`;
   loadProviders(m, $("detail-prov"));
   loadTrailer(m, $("detail-trailer"));
