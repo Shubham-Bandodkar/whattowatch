@@ -76,3 +76,23 @@ def rewrite(query: str) -> Rewrite:
     # Multi-word TMDB keywords typed in the query ("time travel") count without the LLM too
     r.keywords += [k for k in keywords_in_text(query) if k not in r.keywords]
     return r
+
+
+IDENTIFY_PROMPT = """The user is trying to remember a specific movie or TV show from a scene, character
+or plot detail. Name the real titles it could be, best guess first, as "Title (Year)", up to 5.
+Only name titles you actually know contain that scene or detail. If you don't know, return an
+empty list."""
+
+
+class Identified(BaseModel):
+    titles: list[str]
+
+
+def identify(query: str) -> list[str]:
+    """Second chance for "what's that movie" searches: the main (bigger) model names the film
+    from memory. Used only when the normal search found nothing that fits. Never fails."""
+    try:
+        return call_json(IDENTIFY_PROMPT, query, Identified, max_tokens=1500, timeout=10).titles[:5]
+    except Exception as e:
+        log.warning("Identify failed: %s", e)
+        return []

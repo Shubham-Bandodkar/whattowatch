@@ -47,7 +47,7 @@ def test_answers_survive_a_restart(monkeypatch):
     """The answer cache lives on disk, so a new process (simulated: nothing in memory) still hits."""
     calls = []
     monkeypatch.setattr(recommender, "_recommend",
-                        lambda q, p=None, s=None: calls.append(q) or {"movies": [], "llm_used": True, "error": None})
+                        lambda q, p=None, s=None: calls.append(q) or {"movies": [{"id": 1}], "llm_used": True, "error": None})
     recommender.recommend("korean horror")
     assert recommender.recommend("Korean   HORROR")["cached"] and calls == ["korean horror"]
 

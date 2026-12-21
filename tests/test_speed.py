@@ -16,7 +16,7 @@ def test_same_request_is_cached(monkeypatch):
     calls = []
     def fake(query, previous=None, services=None):
         calls.append(query)
-        return {"movies": [], "llm_used": True, "error": None, "debug": {}}
+        return {"movies": [{"id": 1}], "llm_used": True, "error": None, "debug": {}}
     monkeypatch.setattr(recommender, "_recommend", fake)
     recommender.recommend("Korean  Horror")
     second = recommender.recommend("korean horror")
@@ -51,3 +51,12 @@ def test_rewrite_uses_fast_model_and_low_effort(monkeypatch):
     assert sent["model"] == "openai/gpt-oss-20b"
     assert sent["reasoning_effort"] == "low" and sent["include_reasoning"] is False
     assert sent["timeout"] == 8
+
+
+def test_empty_answers_are_not_cached(monkeypatch):
+    calls = []
+    monkeypatch.setattr(recommender, "_recommend",
+                        lambda q, p=None, s=None: calls.append(q) or {"movies": [], "llm_used": True, "error": None})
+    recommender.recommend("nothing fits this")
+    recommender.recommend("nothing fits this")
+    assert len(calls) == 2

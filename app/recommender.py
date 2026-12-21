@@ -7,7 +7,7 @@ from app.filters import LANGUAGE_WORDS, Filters, genres_in_text, media_type_in_t
 from app.like_but import LikeBut, parse as parse_like
 from app.providers import keep_on_services
 from app.keywords import keyword_hits
-from app.query_rewrite import rewrite
+from app.query_rewrite import identify, rewrite
 from app.remakes import related, relation_note, remake_query_title
 from app.rerank import rerank
 from app.retrieval import get_movies, search_lock, search_many, similar_to, steer
@@ -211,7 +211,7 @@ def _cached_recommend(query: str, previous_query: str | None, services: list[str
     if saved is not None:
         return {**saved, "cached": True}
     result = _recommend(query, previous_query, services)
-    if result["llm_used"]:            # don't keep fallback answers: retry the LLM next time
+    if result["llm_used"] and result["movies"]:   # don't keep fallbacks or empty answers
         cache.put(key, result, config.ANSWER_CACHE_DAYS * 86400)
     return result
 
@@ -221,6 +221,20 @@ def _recommend(query: str, previous_query: str | None = None, services: list[str
     t = time.perf_counter()
     result = rerank(query, candidates, previous_query)
     debug["seconds"]["pick_llm"] = round(time.perf_counter() - t, 2)
+    # "The movie where a man is hit by a train...": the scene is often not in any summary we
+    # store. If nothing fit and step 1 named no film, ask the bigger model once to recall it.
+    if (result["llm_used"] and not any(m.get("match") == "strong" for m in result["movies"])
+            and not debug.get("suggested_titles") and "like" not in debug):
+        guesses = identify(f"{previous_query}. {query}" if previous_query else query)
+        ids = set(lookup_titles(guesses))
+        known = {m["id"] for m in candidates}
+        extra = get_movies([i for i in ids if i not in known], query)
+        if services:
+            extra = keep_on_services(extra, services, len(extra))
+        noted = [{**m, "note": GUESS_NOTE} if m["id"] in ids else m for m in extra + candidates]
+        debug["identified"] = [m["title"] for m in noted if m["id"] in ids]
+        if debug["identified"]:
+            result = rerank(query, noted[:CANDIDATES], previous_query)
     if "like" in debug:   # shown as "Like Dangal, but cricket" above the picks
         x = get_movies([debug["like"]["id"]], query)
         if x:
