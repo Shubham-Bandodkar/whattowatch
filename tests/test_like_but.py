@@ -17,6 +17,8 @@ def title_of(movie_id):
     ("movies similar to inception but funnier", "Inception", "funnier"),
     ("like harry potter and the goblet of fire but darker", "Harry Potter and the Goblet of Fire", "darker"),
     ("shows like the office", "The Office", ""),
+    ("laal singh chaddha but english", "Laal Singh Chaddha", "english"),   # bare "X but Y"
+    ("money heist but indian", "Money Heist", "indian"),
 ])
 def test_parses_like_x_but_y(query, title, twist):
     r = parse(query)
@@ -48,3 +50,9 @@ def test_like_money_heist_but_indian_keeps_shows_in_indian_languages(no_llm):
     c, _ = recommender.find_candidates("like money heist but indian")
     assert all(m["media_type"] == "tv" and m["language"] in recommender.INDIAN_LANGUAGES for m in c)
     assert {"Farzi", "Sacred Games"} & {m["title"] for m in c[:10]}
+
+
+def test_remake_in_another_language_is_found(no_llm):
+    # Laal Singh Chaddha is the Hindi remake of Forrest Gump
+    c, d = recommender.find_candidates("laal singh chaddha but english")
+    assert c[0]["title"] == "Forrest Gump" and all(m["language"] == "en" for m in c)

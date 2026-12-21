@@ -43,6 +43,11 @@ def find_candidates(query: str, previous_query: str | None = None,
 
 INDIAN_WORDS = {"indian", "desi", "bollywood", "india", "mumbai", "bombay", "delhi", "bangalore", "bengaluru",
                 "kolkata", "chennai", "hyderabad", "pune", "goa"}
+# In a twist, nationality words do mean a language: "like Laal Singh Chaddha but English"
+TWIST_LANGUAGES = {"english": "en", "hollywood": "en", "american": "en", "british": "en",
+                   "korean": "ko", "japanese": "ja", "spanish": "es", "french": "fr", "german": "de",
+                   "italian": "it", "chinese": "zh", "turkish": "tr", "hindi": "hi", "tamil": "ta",
+                   "telugu": "te", "malayalam": "ml", "kannada": "kn", "marathi": "mr", "bengali": "bn"}
 INDIAN_LANGUAGES = ["hi", "ta", "te", "ml", "kn", "mr", "bn", "pa"]
 
 
@@ -53,6 +58,8 @@ def _like_filters(filters: Filters, like: LikeBut) -> Filters:
     update = {}
     if words & INDIAN_WORDS and not filters.languages:
         update["languages"] = INDIAN_LANGUAGES
+    elif words & set(TWIST_LANGUAGES) and not filters.languages:   # "but english"
+        update["languages"] = [TWIST_LANGUAGES[w] for w in words if w in TWIST_LANGUAGES]
     if not filters.media_type:
         x = get_movies([like.movie_id], like.twist or "x")
         update["media_type"] = media_type_in_text(like.twist) or (x[0]["media_type"] if x else None)
@@ -87,7 +94,7 @@ def _search(full_query: str, rw, size: int = CANDIDATES, like: LikeBut | None = 
     texts = ([without_filter_words(full_query), rw.search_text] if not like
              else [rw.search_text] if rw.search_text != full_query else [])
     twist = without_filter_words(like.twist) if like and like.twist else ""
-    if like and set(twist.lower().split()) <= INDIAN_WORDS | set(LANGUAGE_WORDS):
+    if like and set(twist.lower().split()) <= INDIAN_WORDS | set(LANGUAGE_WORDS) | set(TWIST_LANGUAGES):
         twist = ""     # "but Indian" / "but Hindi" is only a filter: keep X's story as it is
     vectors = [v for v in [steer(like.movie_id, twist)] if v is not None] if like else None
     pool = max(100, size)
