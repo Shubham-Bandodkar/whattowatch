@@ -30,6 +30,8 @@ Rules:
 - Respect explicit constraints: length ("short" means under about 100 minutes), content ("no gore",
   "family friendly"), language, era, mood. Skip candidates that break them, even popular ones.
 - Prefer a close match on plot and mood over popularity.
+- A NOTE saying a candidate is a remake or the original of a title the user named means it is
+  that title in another version: for "X but <language>", it is the best pick.
 - For each pick write one reason, at most 25 words, telling this user why it fits what they asked for.
   No spoilers. Don't start with the title.
 - Mark each pick's match:
@@ -66,7 +68,8 @@ def format_candidates(candidates: list[dict]) -> str:
         lines.append(
             f"id={m['id']} | {m['title']} ({m['year']}) | {', '.join(m['genres'])} | "
             f"{LANGUAGE_NAMES.get(m.get('language'), m.get('language') or '?')} | "
-            f"{_kind(m)} | rating {m['rating']:.1f} | {overview}"
+            f"{_kind(m)} | rating {m['rating']:.1f} | "
+            + (f"NOTE: {m['note']} | " if m.get("note") else "") + overview
         )
     return "\n".join(lines)
 

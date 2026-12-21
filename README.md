@@ -225,7 +225,8 @@ git). The full `data/` folder stays local and git-ignored.
 After a data refresh (`ingest` + `build_index`), update the deploy copy and push:
 
     python -m scripts.export_deploy_data
-    git add deploy/data && git commit -m "Refresh data" && git push
+    python -m scripts.import_remakes      # remake links from Wikidata -> app/data/remakes.json
+    git add deploy/data app/data && git commit -m "Refresh data" && git push
 
 `render.yaml` describes the Render service (Docker, Singapore region, health check, env vars).
 Secrets (`LLM_API_KEY`, `TMDB_API_KEY`) are entered in the Render dashboard, never committed.

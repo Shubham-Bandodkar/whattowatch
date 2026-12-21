@@ -753,10 +753,10 @@ function renderPicks(list, backups, freshIndex) {
       ${heartBtn(m, i)}
       ${poster(m)}
       <div class="pick-body">
-        <div class="rank">${m.match === "surprise" ? "🎲 Surprise pick" : m.match === "saved" ? "Saved" : m.match === "title" ? "Title match" : m.match === "similar" ? `Similar · ${i + 1 - firstSimilar}` : `No. ${i + 1}`}</div>
+        <div class="rank">${m.match === "surprise" ? "🎲 Surprise pick" : m.match === "saved" ? "Saved" : m.relation === "original" ? "🎬 Original" : m.relation === "remake" ? "🔁 Remake" : m.match === "title" ? "Title match" : m.match === "similar" ? `Similar · ${i + 1 - firstSimilar}` : `No. ${i + 1}`}</div>
         <h2>${esc(m.title)} <span class="yr">${m.year ? `(${esc(m.year)})` : ""}</span></h2>
         ${metaTags(m)}
-        ${m.reason ? `<p class="why"><b>${m.match === "loose" ? "How it's related" : "Why you'll like it"}</b>${esc(m.reason)}</p>` : ""}
+        ${m.reason ? `<p class="why"><b>${m.relation ? "How it's linked" : m.match === "loose" ? "How it's related" : "Why you'll like it"}</b>${esc(m.reason)}</p>` : ""}
         <p class="overview">${esc(m.overview)}</p>
         <div class="pick-foot">
           <div class="providers" data-i="${i}"></div>

@@ -56,3 +56,21 @@ def test_remake_in_another_language_is_found(no_llm):
     # Laal Singh Chaddha is the Hindi remake of Forrest Gump
     c, d = recommender.find_candidates("laal singh chaddha but english")
     assert c[0]["title"] == "Forrest Gump" and all(m["language"] == "en" for m in c)
+
+
+# Remake links (app/data/remakes.json, from Wikidata)
+def test_title_search_shows_remakes_and_original_first():
+    r = recommender.recommend("laal singh chaddha")
+    assert r["movies"][1]["title"] == "Forrest Gump" and r["movies"][1]["relation"] == "original"
+    r = recommender.recommend("3 idiots")
+    assert r["movies"][1]["title"] == "Nanban" and "Tamil remake" in r["movies"][1]["reason"]
+
+
+def test_remakes_of_query():
+    r = recommender.recommend("remakes of drishyam")
+    assert r["title_search"] and "Papanasam" in [m["title"] for m in r["movies"]]
+
+
+def test_like_x_in_another_language_puts_the_remake_on_top(no_llm):
+    c, _ = recommender.find_candidates("like 3 idiots but tamil")
+    assert c[0]["title"] == "Nanban" and "remake" in c[0]["note"]

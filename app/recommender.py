@@ -8,6 +8,7 @@ from app.like_but import LikeBut, parse as parse_like
 from app.providers import keep_on_services
 from app.keywords import keyword_hits
 from app.query_rewrite import rewrite
+from app.remakes import related, relation_note, remake_query_title
 from app.rerank import rerank
 from app.retrieval import get_movies, search_lock, search_many, similar_to, steer
 from app.titles import exact_title, lookup_titles, titles_in_query
@@ -19,6 +20,7 @@ MAX_KEYWORD_HITS = 12   # keyword-tagged films added even when the embedding sea
 KEYWORD_WEIGHT = 0.08   # score boost per matching keyword (at most 2 count)
 TOP_SIMILAR = 5         # titles shown under "More like ..." after a title search
 SIMILAR_BACKUPS = 5     # more of them, kept for the "Not this" button
+REMAKE_BOOST = 0.3      # "Laal Singh Chaddha but English": X's remakes/original go to the top
 
 
 def find_candidates(query: str, previous_query: str | None = None,
@@ -83,6 +85,21 @@ def _like_boost(candidates: list[dict], like: LikeBut, filters: Filters) -> list
     return sorted(candidates, key=lambda m: m["score"], reverse=True)
 
 
+def _with_remakes(candidates: list[dict], like: LikeBut, filters: Filters, size: int) -> list[dict]:
+    """X's remakes and original that fit the filters go on top, noted for the LLM
+    ("English remake of ..."), so "Laal Singh Chaddha but English" finds Forrest Gump."""
+    x = get_movies([like.movie_id], like.twist or "x")
+    linked = _linked(x[0]) if x else []
+    fits = lambda m: (not filters.languages or m["language"] in filters.languages) and \
+        (not filters.media_type or m["media_type"] == filters.media_type)
+    by_id = {m["id"]: m for m in candidates}
+    for m in linked:
+        if fits(m):
+            base = by_id.get(m["id"], m)
+            by_id[m["id"]] = {**base, "note": m["reason"], "score": round(base["score"] + REMAKE_BOOST, 4)}
+    return sorted(by_id.values(), key=lambda m: m["score"], reverse=True)[:size]
+
+
 def _search(full_query: str, rw, size: int = CANDIDATES, like: LikeBut | None = None) -> tuple[list[dict], dict]:
 
     # 1. Embedding search with the user's words (minus "hindi movie", which the filters
@@ -124,6 +141,7 @@ def _search(full_query: str, rw, size: int = CANDIDATES, like: LikeBut | None = 
     candidates = sorted(found[:size - len(extra)] + extra, key=lambda m: m["score"], reverse=True)
     if like:   # X itself is not an answer to "like X"; X's language and genres rank higher
         candidates = _like_boost([m for m in candidates if m["id"] != like.movie_id], like, filters)
+        candidates = _with_remakes(candidates, like, filters, size)
     debug = {"search_text": rw.search_text, "suggested_titles": rw.titles, "keywords": rw.keywords, "filters": filters.describe(),
              "title_matches": [m["title"] for m in extra]}
     if like:
@@ -142,21 +160,38 @@ def title_result(query: str, services: list[str] | None = None) -> dict | None:
     matches = [{**found[i], "match": "title", "reason": None} for i in ids if i in found]
     if not matches:
         return None
+    # Same-name versions that are remakes of each other say so (Drishyam 2015 <- Drishyam 2013)
+    notes = {m["id"]: (m["reason"], m["relation"]) for m in _linked(matches[0])}
+    for m in matches[1:]:
+        m["reason"], m["relation"] = notes.get(m["id"], (None, None))
     # The title itself always shows (it was asked for by name); "More like" respects the apps filter
     wanted = TOP_SIMILAR + SIMILAR_BACKUPS
+    linked = _linked(matches[0], exclude={m["id"] for m in matches})   # its remakes and original first
     similar = similar_to(matches[0]["id"], top_k=SERVICE_POOL // 2 if services else wanted,
-                         exclude={m["id"] for m in matches})
-    similar = [{**m, "match": "similar", "reason": None}
-               for m in keep_on_services(similar, services or [], wanted)]
+                         exclude={m["id"] for m in matches} | {m["id"] for m in linked})
+    similar = keep_on_services(linked + [{**m, "match": "similar", "reason": None} for m in similar],
+                               services or [], wanted)
     movies = matches + similar[:TOP_SIMILAR]
     debug = {"title_matches": [m["title"] for m in matches], "seconds": {"search": round(time.perf_counter() - t, 2)}}
     return {"movies": movies, "backups": similar[TOP_SIMILAR:], "llm_used": False, "error": None,
             "title_search": True, "debug": debug}
 
 
+def _linked(movie: dict, exclude: set[int] | None = None) -> list[dict]:
+    """The title's original and remakes, as "More like" cards that say how they're linked."""
+    links = [(i, kind, via) for i, kind, via in related(movie["id"]) if i not in (exclude or set())]
+    if not links:
+        return []
+    found = {m["id"]: m for m in get_movies(list({i for i, _, _ in links} | {v for _, _, v in links}), movie["title"])}
+    found[movie["id"]] = movie
+    return [{**found[i], "match": "similar", "relation": kind, "reason": relation_note(found[i], kind, found[via])}
+            for i, kind, via in links if i in found and via in found]
+
+
 def recommend(query: str, previous_query: str | None = None, services: list[str] | None = None) -> dict:
     if not previous_query:          # a follow-up ("but funnier") is never a title search
-        result = title_result(query, services)
+        named = remake_query_title(query)      # "remakes of drishyam", "kabir singh original"
+        result = (named and title_result(named, services)) or title_result(query, services)
         if result:
             return result
     return _cached_recommend(query, previous_query, services or [])
