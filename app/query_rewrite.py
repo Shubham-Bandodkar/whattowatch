@@ -33,6 +33,10 @@ Return:
   memorable scene or plot detail of one film the user is trying to remember ("the movie where a
   man is hit by a train and only his shoes are left"). In that case name the films you think it
   is, best guess first. For a general mood or genre description, return an empty list.
+- remembering: true if the user is trying to identify ONE specific film or show they half
+  remember from a scene, character or plot detail ("the movie where...", "a man on a bench
+  telling strangers his life story"), even if you can't name it; false for general requests
+  ("a feel-good movie", "thrillers set in Mumbai").
 - keywords: 1-4 TMDB-style plot keywords, lowercase, the way TMDB tags films: "video game",
   "time travel", "serial killer", "heist", "wrestling", "zombie", "based on true story".
   Only concrete story ideas from the request, never genres, moods or languages.
@@ -52,6 +56,7 @@ Return:
 class Rewrite(BaseModel):
     search_text: str
     titles: list[str]
+    remembering: bool = False
     keywords: list[str] = []
     filters: Filters = Filters()
 
@@ -62,7 +67,7 @@ def rewrite(query: str) -> Rewrite:
         # Fast model + short timeout: if this step is slow we fall back to the plain query
         r = call_json(SYSTEM_PROMPT, query, Rewrite, max_tokens=2000,
                       model=config.LLM_FAST_MODEL or None, timeout=8)
-        r = Rewrite(search_text=r.search_text.strip() or query, titles=r.titles[:5],
+        r = Rewrite(search_text=r.search_text.strip() or query, titles=r.titles[:5], remembering=r.remembering,
                     keywords=[k.strip().lower() for k in r.keywords if k.strip()][:4],
                     filters=clean(r.filters))
     except Exception as e:

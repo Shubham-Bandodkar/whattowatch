@@ -30,6 +30,10 @@ def find_candidates(query: str, previous_query: str | None = None,
     full_query = f"{previous_query}. {query}" if previous_query else query
     t0 = time.perf_counter()
     rw = rewrite(full_query)
+    identified, tried = [], False
+    if rw.remembering and not rw.titles:   # "the movie where...": the small model can't name it,
+        identified = rw.titles = identify(full_query)   # so the bigger one tries from memory
+        tried = True
     like = parse_like(query) if not previous_query else None
     t1 = time.perf_counter()
     with search_lock:    # one search at a time keeps memory flat; the LLM calls run in parallel
@@ -39,6 +43,8 @@ def find_candidates(query: str, previous_query: str | None = None,
         candidates = keep_on_services(candidates, services, CANDIDATES)
         debug["services"] = services
     debug["seconds"] = {"rewrite_llm": round(t1 - t0, 2), "search": round(t2 - t1, 2)}
+    if tried:
+        debug["identified_early"] = identified
     if services:
         debug["seconds"]["apps_check"] = round(time.perf_counter() - t2, 2)
     return candidates, debug
@@ -224,7 +230,8 @@ def _recommend(query: str, previous_query: str | None = None, services: list[str
     # "The movie where a man is hit by a train...": the scene is often not in any summary we
     # store. If nothing fit and step 1 named no film, ask the bigger model once to recall it.
     if (result["llm_used"] and not any(m.get("match") == "strong" for m in result["movies"])
-            and not debug.get("suggested_titles") and "like" not in debug):
+            and not debug.get("suggested_titles") and "like" not in debug
+            and "identified_early" not in debug):
         guesses = identify(f"{previous_query}. {query}" if previous_query else query)
         ids = set(lookup_titles(guesses))
         known = {m["id"] for m in candidates}

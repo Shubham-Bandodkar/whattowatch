@@ -33,3 +33,20 @@ def test_no_second_call_when_picks_fit():
          mock.patch.object(recommender, "identify") as ident:
         recommender._recommend("a boxing film")
     ident.assert_not_called()
+
+
+def test_remembering_searches_ask_the_bigger_model_first():
+    rw = query_rewrite.Rewrite(search_text="a man on a bench tells strangers his life story", titles=[], remembering=True)
+    seen = {}
+
+    def fake_rerank(query, candidates, previous_query=None):
+        seen["noted"] = [m["title"] for m in candidates if m.get("note") == recommender.GUESS_NOTE]
+        return {"movies": [{**candidates[0], "match": "strong"}], "backups": [], "llm_used": True, "error": None}
+
+    with mock.patch.object(recommender, "rewrite", return_value=rw), \
+         mock.patch.object(recommender, "rerank", side_effect=fake_rerank), \
+         mock.patch.object(recommender, "identify", return_value=["Forrest Gump (1994)"]) as ident:
+        result = recommender._recommend("a man sits on a bench and tells strangers about his life")
+    ident.assert_called_once()
+    assert seen["noted"] == ["Forrest Gump"]
+    assert result["debug"]["identified_early"] == ["Forrest Gump (1994)"]
