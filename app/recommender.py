@@ -18,6 +18,7 @@ SERVICE_POOL = 100       # with an apps filter, check this many matches for the 
 MAX_TITLE_HITS = 6
 MAX_KEYWORD_HITS = 12   # keyword-tagged films added even when the embedding search missed them
 KEYWORD_WEIGHT = 0.08   # score boost per matching keyword (at most 2 count)
+GUESS_NOTE = "The query step named this as a film that may be the one described"
 TOP_SIMILAR = 5         # titles shown under "More like ..." after a title search
 SIMILAR_BACKUPS = 5     # more of them, kept for the "Not this" button
 REMAKE_BOOST = 0.3      # "Laal Singh Chaddha but English": X's remakes/original go to the top
@@ -139,6 +140,10 @@ def _search(full_query: str, rw, size: int = CANDIDATES, like: LikeBut | None = 
     # Title matches always reach the LLM, but are ranked by score like everything else:
     # one-word titles ("Chemistry", "Wrestlers") match by accident more often than not.
     candidates = sorted(found[:size - len(extra)] + extra, key=lambda m: m["score"], reverse=True)
+    # The LLM's own guesses ("the movie where...") are flagged for the picking step, because
+    # short overviews often leave out the very scene the user remembers.
+    guessed = set(lookup_titles(rw.titles)) - set(titles_in_query(full_query))
+    candidates = [{**m, "note": m.get("note") or GUESS_NOTE} if m["id"] in guessed else m for m in candidates]
     if like:   # X itself is not an answer to "like X"; X's language and genres rank higher
         candidates = _like_boost([m for m in candidates if m["id"] != like.movie_id], like, filters)
         candidates = _with_remakes(candidates, like, filters, size)

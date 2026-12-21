@@ -29,8 +29,10 @@ Return:
   variants of names (e.g. Ashoka / Asoka).
 - titles: up to 5 real movie titles with year, like "Asoka (2001)", ONLY when the request names
   a specific movie, asks for movies like a named movie, or clearly points to specific films
-  (a real person's biopic, a named character, an actor's known role). For a general mood or
-  plot description, return an empty list.
+  (a real person's biopic, a named character, an actor's known role), OR describes a specific,
+  memorable scene or plot detail of one film the user is trying to remember ("the movie where a
+  man is hit by a train and only his shoes are left"). In that case name the films you think it
+  is, best guess first. For a general mood or genre description, return an empty list.
 - keywords: 1-4 TMDB-style plot keywords, lowercase, the way TMDB tags films: "video game",
   "time travel", "serial killer", "heist", "wrestling", "zombie", "based on true story".
   Only concrete story ideas from the request, never genres, moods or languages.

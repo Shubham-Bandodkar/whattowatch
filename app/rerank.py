@@ -32,6 +32,9 @@ Rules:
 - Prefer a close match on plot and mood over popularity.
 - A NOTE saying a candidate is a remake or the original of a title the user named means it is
   that title in another version: for "X but <language>", it is the best pick.
+- A NOTE saying the query step named a candidate means the user may be describing that film.
+  If you know it has the scene or detail described, pick it first as "strong", even when its
+  overview doesn't mention that detail.
 - For each pick write one reason, at most 25 words, telling this user why it fits what they asked for.
   No spoilers. Don't start with the title.
 - Mark each pick's match:
