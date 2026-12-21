@@ -276,6 +276,21 @@
   .sp-opts span { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .sp-opts button { padding: 4px 11px; font-size: 12px; }
   .sp-again { margin-top: 14px; display: flex; justify-content: center; }
+  .share-menu {
+    position: absolute; z-index: 50; min-width: 190px; padding: 6px; border-radius: 12px;
+    background: var(--surface-2, #1c1c26); border: 1px solid var(--line-2); box-shadow: 0 14px 40px rgba(0, 0, 0, .55);
+  }
+  .share-menu a, .share-menu button {
+    display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; border: 0; border-radius: 8px;
+    background: transparent; color: var(--text); font-size: 14px; text-decoration: none; cursor: pointer; text-align: left;
+  }
+  .share-menu a:hover, .share-menu button:hover { background: rgba(255, 122, 69, .12); }
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; padding: 10px 16px; border-radius: 999px;
+    background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; box-shadow: 0 10px 30px rgba(0, 0, 0, .4);
+    animation: rise .25s ease both;
+  }
+  .status .share-all { margin-left: auto; }
   .foot-actions { display: flex; gap: 8px; align-items: center; margin-left: auto; }
   .trailer-btn { color: var(--text); border-color: rgba(255, 122, 69, .5); background: rgba(255, 122, 69, .12); }
   .trailer-btn:hover { background: rgba(255, 122, 69, .22); border-color: rgba(255, 122, 69, .8); }
@@ -731,6 +746,7 @@ function renderPicks(list) {
         <div class="pick-foot">
           <div class="providers" data-i="${i}"></div>
           <div class="foot-actions"><span class="trailer-slot" data-i="${i}"></span>
+            <button type="button" class="link-btn share-one" data-i="${i}" title="Share this title">↗ Share</button>
             <a class="link-btn" href="${tmdbUrl(m)}" target="_blank" rel="noopener">More on TMDB ↗</a></div>
         </div>
       </div>
@@ -738,6 +754,7 @@ function renderPicks(list) {
   document.querySelectorAll(".pick .providers").forEach(el => loadProviders(list[+el.dataset.i], el));
   document.querySelectorAll(".pick .trailer-slot").forEach(el => loadTrailer(list[+el.dataset.i], el));
   bindHearts(list, $("results"));
+  $("results").querySelectorAll(".share-one").forEach(b => b.onclick = () => shareTitle(list[+b.dataset.i], b));
 }
 
 function renderGrid(list) {
@@ -838,7 +855,9 @@ async function run() {
     $("status").innerHTML = (ai && data.title_search
       ? `<span class="count">Found <b>${esc(list[0].title)}</b>, plus ${list.filter(m => m.match === "similar").length} like it · ${secs}s</span>`
       : `<span class="count"><b>${list.length}</b> ${ai ? (list.length === 1 ? "pick" : "picks") : "matches"} for “${esc(text.length > 60 ? text.slice(0, 60) + "…" : text)}”${myApps.length ? ` on ${esc(appNames())}` : ""} · ${secs}s</span>`)
-      + (ai ? renderDebug(data) : "");
+      + (ai ? renderDebug(data) : "")
+      + `<button type="button" class="link-btn share-all" id="share-all" title="Share these results">↗ Share results</button>`;
+    $("share-all").onclick = () => shareResults($("share-all"), ai && data.title_search ? list[0] : null);
     $("notice").innerHTML = ai && !data.llm_used && !data.title_search && list.length
       ? `<div class="notice">${/Daily AI limit/.test(data.error || "")
           ? "We've used today's AI picks, so these are the closest search matches. AI picks are back tomorrow."
@@ -862,6 +881,60 @@ async function run() {
     clearInterval(loadingTimer);
     $("go").disabled = false;
   }
+}
+
+// Sharing: the phone's share sheet where there is one (WhatsApp, Instagram, ...),
+// otherwise a small menu with WhatsApp and Copy link. Links reopen the same search.
+function toast(msg) {
+  document.querySelector(".toast")?.remove();
+  const t = Object.assign(document.createElement("div"), {className: "toast", textContent: msg, role: "status"});
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2200);
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {   // older browsers, or no clipboard permission
+    const ta = Object.assign(document.createElement("textarea"), {value: text});
+    document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+  }
+  toast("Link copied");
+}
+function closeShareMenu() {
+  document.querySelector(".share-menu")?.remove();
+  document.removeEventListener("click", outsideShareMenu);
+}
+function outsideShareMenu(e) { if (!e.target.closest(".share-menu")) closeShareMenu(); }
+async function share(text, url, anchor) {
+  closeShareMenu();
+  const phone = matchMedia("(pointer: coarse)").matches;
+  if (phone && navigator.share) {
+    try { await navigator.share({title: "Plotline", text, url}); } catch {}   // cancelled: nothing to do
+    return;
+  }
+  const menu = document.createElement("div");
+  menu.className = "share-menu"; menu.setAttribute("role", "menu");
+  const wa = Object.assign(document.createElement("a"), {
+    href: `https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`, target: "_blank", rel: "noopener", textContent: "💬  WhatsApp"});
+  const copy = Object.assign(document.createElement("button"), {type: "button", textContent: "🔗  Copy link"});
+  wa.addEventListener("click", closeShareMenu);
+  copy.addEventListener("click", () => { closeShareMenu(); copyText(url); });
+  menu.append(wa, copy);
+  document.body.appendChild(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.top = `${r.bottom + window.scrollY + 6}px`;
+  menu.style.left = `${Math.max(8, Math.min(r.right + window.scrollX - menu.offsetWidth, document.documentElement.clientWidth - menu.offsetWidth - 8))}px`;
+  setTimeout(() => document.addEventListener("click", outsideShareMenu), 0);
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeShareMenu(); });
+const titleLink = m => `${location.origin}/?q=${encodeURIComponent(m.year ? `${m.title} ${m.year}` : m.title)}`;
+function shareTitle(m, anchor) {
+  const why = m.reason ? ` ${m.reason}` : "";
+  share(`🎬 Watch ${m.title}${m.year ? ` (${m.year})` : ""}.${why}\nFound it on Plotline:`, titleLink(m), anchor);
+}
+function shareResults(anchor, titleHit) {
+  if (titleHit) return share(`🎬 ${titleHit.title} and 5 like it, on Plotline:`, location.href, anchor);
+  const query = new URLSearchParams(location.search).get("q") || "";
+  share(`🎬 What to watch for “${query}”, picked by Plotline:`, location.href, anchor);
 }
 
 // Shareable links: /?q=...&mode=all
