@@ -54,11 +54,7 @@
   /* Header */
   header.top { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
   .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -.01em; font-size: 17px; text-decoration: none; }
-  .logo-mark {
-    width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
-    background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 6px 20px rgba(255, 90, 90, .35);
-  }
-  .logo-mark svg { width: 20px; height: 20px; }
+  .logo-mark { width: 34px; height: 34px; border-radius: 9px; display: block; box-shadow: 0 6px 20px rgba(140, 80, 255, .3), 0 0 0 1px var(--line); }
   .top-note { color: var(--dim); font-size: 13px; }
 
   /* Hero + search */
@@ -338,8 +334,7 @@
 <div class="wrap">
   <header class="top">
     <a class="logo" href="/" aria-label="Plotline home">
-      <span class="logo-mark"><!-- say it, then play it: a speech bubble with a play button -->
-        <svg viewBox="12 12 40 40" aria-hidden="true"><path d="M21 12h22a9 9 0 0 1 9 9v13a9 9 0 0 1-9 9H28l-9.2 7.6c-.9.7-2.1 0-1.9-1.1l1.1-6.9A9 9 0 0 1 12 34V21a9 9 0 0 1 9-9z" fill="#fff"/><path d="M28.5 20.6v13.8c0 .9 1 1.4 1.7.9l10.6-6.9c.7-.4.7-1.4 0-1.8l-10.6-6.9c-.7-.5-1.7 0-1.7.9z" fill="#ff5a5a"/></svg></span>
+      <img class="logo-mark" src="/icon.svg" alt="" width="34" height="34">
       Plotline
     </a>
     <div class="top-right">
