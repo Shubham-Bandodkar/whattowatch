@@ -3,12 +3,13 @@ import time
 
 from app import cache, config
 
-from app.filters import Filters, without_filter_words
+from app.filters import LANGUAGE_WORDS, Filters, genres_in_text, media_type_in_text, without_filter_words
+from app.like_but import LikeBut, parse as parse_like
 from app.providers import keep_on_services
 from app.keywords import keyword_hits
 from app.query_rewrite import rewrite
 from app.rerank import rerank
-from app.retrieval import get_movies, search_lock, search_many, similar_to
+from app.retrieval import get_movies, search_lock, search_many, similar_to, steer
 from app.titles import exact_title, lookup_titles, titles_in_query
 
 CANDIDATES = 30
@@ -26,9 +27,10 @@ def find_candidates(query: str, previous_query: str | None = None,
     full_query = f"{previous_query}. {query}" if previous_query else query
     t0 = time.perf_counter()
     rw = rewrite(full_query)
+    like = parse_like(query) if not previous_query else None
     t1 = time.perf_counter()
     with search_lock:    # one search at a time keeps memory flat; the LLM calls run in parallel
-        candidates, debug = _search(full_query, rw, SERVICE_POOL if services else CANDIDATES)
+        candidates, debug = _search(full_query, rw, SERVICE_POOL if services else CANDIDATES, like)
     t2 = time.perf_counter()
     if services:   # outside the lock: these are TMDB lookups (cached for a day)
         candidates = keep_on_services(candidates, services, CANDIDATES)
@@ -39,17 +41,60 @@ def find_candidates(query: str, previous_query: str | None = None,
     return candidates, debug
 
 
-def _search(full_query: str, rw, size: int = CANDIDATES) -> tuple[list[dict], dict]:
+INDIAN_WORDS = {"indian", "desi", "bollywood", "india", "mumbai", "bombay", "delhi", "bangalore", "bengaluru",
+                "kolkata", "chennai", "hyderabad", "pune", "goa"}
+INDIAN_LANGUAGES = ["hi", "ta", "te", "ml", "kn", "mr", "bn", "pa"]
+
+
+def _like_filters(filters: Filters, like: LikeBut) -> Filters:
+    """"Like Money Heist but Indian": Indian languages; otherwise the same format as X
+    (a show stays a show) unless the twist says "movie" or "series"."""
+    words = set(like.twist.lower().split())
+    update = {}
+    if words & INDIAN_WORDS and not filters.languages:
+        update["languages"] = INDIAN_LANGUAGES
+    if not filters.media_type:
+        x = get_movies([like.movie_id], like.twist or "x")
+        update["media_type"] = media_type_in_text(like.twist) or (x[0]["media_type"] if x else None)
+    if not filters.genres and genres_in_text(like.twist):
+        update["genres"] = genres_in_text(like.twist)
+    return filters.model_copy(update=update)
+
+
+LIKE_LANGUAGE_WEIGHT = 0.06   # "like 3 Idiots ...": same language as X, unless the twist sets one
+LIKE_GENRE_WEIGHT = 0.02      # ... and per genre shared with X (at most 2)
+
+
+def _like_boost(candidates: list[dict], like: LikeBut, filters: Filters) -> list[dict]:
+    x = get_movies([like.movie_id], like.twist or "x")
+    if not x:
+        return candidates
+    lang, genres = x[0]["language"], set(x[0]["genres"])
+    for m in candidates:
+        m["score"] = round(m["score"] + LIKE_LANGUAGE_WEIGHT * (not filters.languages and m["language"] == lang)
+                           + LIKE_GENRE_WEIGHT * min(len(genres & set(m["genres"])), 2), 4)
+    return sorted(candidates, key=lambda m: m["score"], reverse=True)
+
+
+def _search(full_query: str, rw, size: int = CANDIDATES, like: LikeBut | None = None) -> tuple[list[dict], dict]:
 
     # 1. Embedding search with the user's words (minus "hindi movie", which the filters
     #    cover) and the rewritten description. A wide pool, so keyword boosts can reorder it.
-    filters = rw.filters
-    texts = [without_filter_words(full_query), rw.search_text]
+    #    "Like X but Y" also searches from a point between X's vector and Y's meaning.
+    filters = _like_filters(rw.filters, like) if like else rw.filters
+    # With "like X", the LLM's description is used only if the rewrite worked: the raw
+    # words ("like 3 idiots with a sad ending") would pull toward any sad film.
+    texts = ([without_filter_words(full_query), rw.search_text] if not like
+             else [rw.search_text] if rw.search_text != full_query else [])
+    twist = without_filter_words(like.twist) if like and like.twist else ""
+    if like and set(twist.lower().split()) <= INDIAN_WORDS | set(LANGUAGE_WORDS):
+        twist = ""     # "but Indian" / "but Hindi" is only a filter: keep X's story as it is
+    vectors = [v for v in [steer(like.movie_id, twist)] if v is not None] if like else None
     pool = max(100, size)
-    found = search_many(texts, top_k=pool, filters=filters)
+    found = search_many(texts, top_k=pool, filters=filters, query_vectors=vectors)
     if not found and not filters.is_empty():  # nothing passes the filters: search everything
         filters = Filters(genres=filters.genres)
-        found = search_many(texts, top_k=pool, filters=filters)
+        found = search_many(texts, top_k=pool, filters=filters, query_vectors=vectors)
 
     # 2. Keyword matches: films TMDB tagged "video game" etc. are added and boosted, since
     #    one-idea queries often embed poorly ("villain came out of an action game").
@@ -70,8 +115,12 @@ def _search(full_query: str, rw, size: int = CANDIDATES) -> tuple[list[dict], di
     # Title matches always reach the LLM, but are ranked by score like everything else:
     # one-word titles ("Chemistry", "Wrestlers") match by accident more often than not.
     candidates = sorted(found[:size - len(extra)] + extra, key=lambda m: m["score"], reverse=True)
+    if like:   # X itself is not an answer to "like X"; X's language and genres rank higher
+        candidates = _like_boost([m for m in candidates if m["id"] != like.movie_id], like, filters)
     debug = {"search_text": rw.search_text, "suggested_titles": rw.titles, "keywords": rw.keywords, "filters": filters.describe(),
              "title_matches": [m["title"] for m in extra]}
+    if like:
+        debug["like"] = {"id": like.movie_id, "twist": like.twist}
     return candidates, debug
 
 
@@ -125,4 +174,8 @@ def _recommend(query: str, previous_query: str | None = None, services: list[str
     t = time.perf_counter()
     result = rerank(query, candidates, previous_query)
     debug["seconds"]["pick_llm"] = round(time.perf_counter() - t, 2)
+    if "like" in debug:   # shown as "Like Dangal, but cricket" above the picks
+        x = get_movies([debug["like"]["id"]], query)
+        if x:
+            result["like"] = {"title": x[0]["title"], "year": x[0]["year"], "twist": debug["like"]["twist"]}
     return {**result, "debug": debug}

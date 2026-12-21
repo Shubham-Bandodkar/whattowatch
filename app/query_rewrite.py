@@ -19,6 +19,8 @@ SYSTEM_PROMPT = """You turn a movie request into search input for a movie databa
 
 Return:
 - search_text: 1-3 sentences written like a movie synopsis that would match the request.
+  For "like X but Y" ("like Dangal but cricket"), describe a title with X's story and feel,
+  changed by Y; in titles, suggest real titles that fit that mix, not X itself.
   Spell out what the request implies: who the characters are, setting, era, mood, key ideas
   in plain words (e.g. "came out of an action game" -> "a video game villain comes to life").
   Describe only the story: leave out the language, country and "movie/series" words, because

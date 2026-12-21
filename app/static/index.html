@@ -871,6 +871,8 @@ async function run() {
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     $("status").innerHTML = (ai && data.title_search
       ? `<span class="count">Found <b>${esc(list[0].title)}</b>, plus ${list.filter(m => m.match === "similar").length} like it · ${secs}s</span>`
+      : ai && data.like
+      ? `<span class="count"><b>${list.length}</b> ${list.length === 1 ? "pick" : "picks"} like <b>${esc(data.like.title)}</b>${data.like.twist ? `, but ${esc(data.like.twist)}` : ""}${myApps.length ? ` on ${esc(appNames())}` : ""} · ${secs}s</span>`
       : `<span class="count"><b>${list.length}</b> ${ai ? (list.length === 1 ? "pick" : "picks") : "matches"} for “${esc(text.length > 60 ? text.slice(0, 60) + "…" : text)}”${myApps.length ? ` on ${esc(appNames())}` : ""} · ${secs}s</span>`)
       + (ai ? renderDebug(data) : "")
       + `<button type="button" class="link-btn share-all" id="share-all" title="Share these results">↗ Share results</button>`;

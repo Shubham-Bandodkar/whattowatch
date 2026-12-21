@@ -23,6 +23,7 @@ RATING_WEIGHT = 0.05
 GENRE_WEIGHT = 0.12      # boost for films tagged with a genre the user asked for ("sci-fi")
 SAME_LANGUAGE_WEIGHT = 0.08   # "More like this": same original language
 SHARED_GENRE_WEIGHT = 0.03    # ... and per shared genre (at most 2)
+TWIST_WEIGHT = 0.65      # "like X but Y": how far Y pulls away from X (1 = halfway)
 POOL_SIZE = 300          # nearest neighbours to re-score before cutting to top_k
 
 # One search at a time. Each search briefly needs ~20-40 MB (model run + score arrays); eight at
@@ -132,12 +133,31 @@ def release_memory() -> None:
         _malloc_trim(0)
 
 
-def search_many(queries: list[str], top_k: int = 30, filters: Filters | None = None) -> list[dict]:
+def search_many(queries: list[str], top_k: int = 30, filters: Filters | None = None,
+                query_vectors: list[np.ndarray] | None = None) -> list[dict]:
     with search_lock:
-        return _search_many(queries, top_k, filters)
+        return _search_many(queries, top_k, filters, query_vectors)
 
 
-def _search_many(queries: list[str], top_k: int = 30, filters: Filters | None = None) -> list[dict]:
+def title_vector(movie_id: int) -> np.ndarray | None:
+    """A title's own stored vector (as used for "More like this"), or None if it has none."""
+    vectors, ids = load_index()
+    where = np.nonzero(ids == movie_id)[0]
+    return vectors[where[0]].astype("float32") if len(where) else None
+
+
+def steer(movie_id: int, twist: str | None) -> np.ndarray | None:
+    """'Like X but Y': halfway between X's vector and Y's meaning, so results keep X's story
+    and feel but lean toward Y. Without Y, X's own vector."""
+    v = title_vector(movie_id)
+    if v is None or not twist:
+        return v
+    mixed = v / np.linalg.norm(v) + TWIST_WEIGHT * embed_query(twist)[0]
+    return (mixed / np.linalg.norm(mixed)).astype("float32")
+
+
+def _search_many(queries: list[str], top_k: int = 30, filters: Filters | None = None,
+                 query_vectors: list[np.ndarray] | None = None) -> list[dict]:
     """Search with several phrasings of the same request; each movie keeps its best similarity.
 
     With filters (language, years, runtime), only matching movies are searched: we score that
@@ -149,8 +169,8 @@ def _search_many(queries: list[str], top_k: int = 30, filters: Filters | None = 
     if positions is not None and len(positions) == 0:
         return []
     by_id: dict[int, float] = {}
-    for q in dict.fromkeys(q for q in queries if q):  # skip blanks and duplicates
-        qv = embed_query(q)[0]
+    texts = dict.fromkeys(q for q in queries if q)   # skip blanks and duplicates
+    for qv in [embed_query(q)[0] for q in texts] + list(query_vectors or []):
         pool = np.arange(len(ids)) if positions is None else positions
         sims = _similarities(vectors, positions, qv)
         best = np.argsort(-sims)[:POOL_SIZE]
