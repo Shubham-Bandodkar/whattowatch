@@ -15,11 +15,13 @@ from app.llm import call_json
 
 log = logging.getLogger(__name__)
 TOP_N = 5
+BACKUPS = 5       # extra ranked picks kept for the "Not this" button
 MAX_LOOSE = 3     # loose fits are shown (labelled) only when there are fewer than 3 strong ones
 
 SYSTEM_PROMPT = """You help people pick a movie or TV show to watch tonight.
 You get what the user is in the mood for and a list of candidates (movies and/or TV series).
-Choose the 5 candidates that best fit the request, best first.
+Choose up to 10 candidates that fit the request, best first. The first 5 are shown; the rest
+are backups, shown one at a time when the user says "not this" to a pick.
 
 Rules:
 - Choose ONLY from the candidate list, using each candidate's id exactly as given (ids can be
@@ -36,8 +38,7 @@ Rules:
   "loose" = it only shares genre, mood or language, without the core idea.
   Judge from the overview, not from what you'd like to be true. Never stretch a reason to make
   a loose pick sound like it fits ("feels like a video game boss" is loose).
-- Put strong picks first. Add loose picks only if you have fewer than 3 strong ones.
-  If nothing fits at all, return an empty list."""
+- Put all strong picks first, then loose ones. If nothing fits at all, return an empty list."""
 
 
 class Pick(BaseModel):
@@ -80,9 +81,10 @@ def call_llm(user_message: str) -> Picks:
     return call_json(SYSTEM_PROMPT, user_message, Picks, timeout=20)
 
 
-def validate_picks(picks: Picks, candidates: list[dict]) -> list[dict]:
-    """Keep only picks whose id is in the candidate list, without duplicates, max 5.
-    Strong matches come first; loose ones only fill in when there are fewer than 3 strong."""
+def validate_picks(picks: Picks, candidates: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Keep only picks whose id is in the candidate list, without duplicates.
+    Returns (shown, backups): up to 5 shown, strong first, with loose ones only filling in when
+    there are fewer than 3 strong; the remaining valid picks, best first, become backups."""
     by_id = {m["id"]: m for m in candidates}
     strong, loose, seen = [], [], set()
     for p in picks.picks:
@@ -94,26 +96,28 @@ def validate_picks(picks: Picks, candidates: list[dict]) -> list[dict]:
         seen.add(p.id)
         (strong if p.match == "strong" else loose).append(
             {**by_id[p.id], "reason": p.reason.strip(), "match": p.match})
-    strong = strong[:TOP_N]
-    if len(strong) >= 3:
-        return strong
-    return strong + loose[:min(MAX_LOOSE, TOP_N - len(strong))]
+    shown = strong[:TOP_N]
+    if len(shown) < 3:
+        shown += loose[:min(MAX_LOOSE, TOP_N - len(shown))]
+    shown_ids = {m["id"] for m in shown}
+    backups = [m for m in strong + loose if m["id"] not in shown_ids][:BACKUPS]
+    return shown, backups
 
 
 def rerank(query: str, candidates: list[dict], previous_query: str | None = None) -> dict:
-    """Returns {"movies": [...5 with "reason"...], "llm_used": bool, "error": str | None}."""
+    """Returns {"movies": [...5 with "reason"...], "backups": [...], "llm_used": bool, "error": str | None}."""
     if not candidates:
-        return {"movies": [], "llm_used": False, "error": None}
+        return {"movies": [], "backups": [], "llm_used": False, "error": None}
     try:
         picks = call_llm(build_user_message(query, candidates, previous_query))
-        movies = validate_picks(picks, candidates)
+        movies, backups = validate_picks(picks, candidates)
         if movies or not picks.picks:   # an empty list means the LLM found nothing that fits
-            return {"movies": movies, "llm_used": True, "error": None}
+            return {"movies": movies, "backups": backups, "llm_used": True, "error": None}
         error = "LLM returned no valid picks"
     except (ValidationError, json.JSONDecodeError, ValueError, KeyError) as e:
         error = f"Malformed LLM reply: {e}"
     except Exception as e:  # network / auth / rate limit / provider errors
         error = f"LLM call failed: {type(e).__name__}: {e}"
     log.warning("Falling back to retrieval order: %s", error)
-    fallback = [{**m, "reason": None} for m in candidates[:TOP_N]]
-    return {"movies": fallback, "llm_used": False, "error": error}
+    fallback = [{**m, "reason": None} for m in candidates[:TOP_N + BACKUPS]]
+    return {"movies": fallback[:TOP_N], "backups": fallback[TOP_N:], "llm_used": False, "error": error}

@@ -148,6 +148,10 @@ def test_title_search_skips_the_llm(monkeypatch):
     monkeypatch.setattr(recommender, "rerank", boom)
     r = recommender.recommend("kal ho na ho")
     assert r["title_search"] and r["movies"][0]["title"] == "Kal Ho Naa Ho"
+    # "Not this" backups: more similar titles, none repeating what is shown
+    shown = {m["id"] for m in r["movies"]}
+    assert len(r["backups"]) == 5 and not shown & {m["id"] for m in r["backups"]}
+    assert all(m["match"] == "similar" for m in r["backups"])
 
 
 # Surprise me: random well-rated titles for a mood, from the real database

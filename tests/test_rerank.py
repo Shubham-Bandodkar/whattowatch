@@ -34,9 +34,20 @@ def test_invented_and_duplicate_picks_are_dropped(monkeypatch):
     assert [m["id"] for m in out["movies"]] == [2, 5]
 
 
-def test_more_than_five_is_capped(monkeypatch):
+def test_more_than_five_is_capped_and_rest_become_backups(monkeypatch):
     monkeypatch.setattr(R, "call_llm", fake_llm({"picks": [{"id": i, "reason": "x"} for i in range(1, 10)]}))
-    assert len(R.rerank("q", CANDIDATES)["movies"]) == 5
+    out = R.rerank("q", CANDIDATES)
+    assert [m["id"] for m in out["movies"]] == [1, 2, 3, 4, 5]
+    assert [m["id"] for m in out["backups"]] == [6, 7, 8, 9]
+
+
+def test_backups_include_loose_picks_left_out(monkeypatch):
+    monkeypatch.setattr(R, "call_llm", fake_llm({"picks": [
+        {"id": 1, "reason": "x"}, {"id": 2, "reason": "x"}, {"id": 3, "reason": "x"},
+        {"id": 4, "reason": "x", "match": "loose"}, {"id": 999, "reason": "invented"}]}))
+    out = R.rerank("q", CANDIDATES)
+    assert [m["id"] for m in out["movies"]] == [1, 2, 3]
+    assert [(m["id"], m["match"]) for m in out["backups"]] == [(4, "loose")]
 
 
 @pytest.mark.parametrize("failure", [
@@ -48,6 +59,7 @@ def test_failures_fall_back_to_retrieval_order(monkeypatch, failure):
     assert not out["llm_used"] and out["error"]
     assert [m["id"] for m in out["movies"]] == [1, 2, 3, 4, 5]
     assert all(m["reason"] is None for m in out["movies"])
+    assert [m["id"] for m in out["backups"]] == [6, 7, 8, 9, 10]
 
 
 def test_malformed_json_from_provider_is_caught(monkeypatch):

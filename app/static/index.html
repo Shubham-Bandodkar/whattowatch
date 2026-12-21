@@ -216,6 +216,7 @@
   .pick-foot { margin-top: auto; padding-top: 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
   .link-btn { font-size: 13px; color: var(--muted); text-decoration: none; display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); padding: 6px 12px; border-radius: 999px; background: transparent; cursor: pointer; }
   .link-btn:hover { color: var(--text); border-color: var(--line-2); }
+  .pick.still { animation: none; }
 
   /* Providers */
   .providers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); min-height: 30px; }
@@ -728,13 +729,27 @@ function loadProviders(m, el) {
 }
 
 // Rendering
-function renderPicks(list) {
+// "Not this": swap a pick for the next backup the server sent, without a new search.
+// Only the new card animates in; the others stay put.
+function notThis(list, backups, i) {
+  const next = backups.shift();
+  list.splice(i, 1);
+  // a loose backup goes last, so it sits with the other loose picks under their divider
+  const at = !next ? -1 : next.match === "loose" ? list.length : i;
+  if (next) list.splice(at, 0, next);
+  else toast("No more close matches. Try new words for a fresh search.");
+  if (!list.length) renderMessage("🎞️", "That's everything close", "Try describing it differently for a fresh set of picks.");
+  else renderPicks(list, backups, at);
+}
+
+function renderPicks(list, backups, freshIndex) {
+  const swapping = Array.isArray(backups), settled = freshIndex !== undefined;
   const firstLoose = list.findIndex(m => m.match === "loose");
   const firstSimilar = list.findIndex(m => m.match === "similar");
   $("results").innerHTML = `<div class="picks">${list.map((m, i) => `
     ${i === firstLoose ? `<div class="loose-divider">${i === 0 ? "No exact match. These are the closest in feel" : "Not an exact match, but close in feel"}</div>` : ""}
     ${i === firstSimilar ? `<div class="loose-divider">More like ${esc(list[0].title)}</div>` : ""}
-    <article class="pick${m.match === "loose" ? " loose" : ""}${m.match === "title" ? " title-hit" : ""}" style="--poster:${m.poster_path ? `url('${IMG}w185${esc(m.poster_path)}')` : "none"};animation-delay:${i * 70}ms">
+    <article class="pick${m.match === "loose" ? " loose" : ""}${m.match === "title" ? " title-hit" : ""}${settled && i !== freshIndex ? " still" : ""}" style="--poster:${m.poster_path ? `url('${IMG}w185${esc(m.poster_path)}')` : "none"};animation-delay:${settled ? 0 : i * 70}ms">
       ${heartBtn(m, i)}
       ${poster(m)}
       <div class="pick-body">
@@ -747,6 +762,7 @@ function renderPicks(list) {
           <div class="providers" data-i="${i}"></div>
           <div class="foot-actions"><span class="trailer-slot" data-i="${i}"></span>
             <button type="button" class="link-btn share-one" data-i="${i}" title="Share this title">↗ Share</button>
+            ${swapping && m.match !== "title" ? `<button type="button" class="link-btn not-this" data-i="${i}" title="Swap for the next best match">✕ Not this</button>` : ""}
             <a class="link-btn" href="${tmdbUrl(m)}" target="_blank" rel="noopener">More on TMDB ↗</a></div>
         </div>
       </div>
@@ -755,6 +771,7 @@ function renderPicks(list) {
   document.querySelectorAll(".pick .trailer-slot").forEach(el => loadTrailer(list[+el.dataset.i], el));
   bindHearts(list, $("results"));
   $("results").querySelectorAll(".share-one").forEach(b => b.onclick = () => shareTitle(list[+b.dataset.i], b));
+  $("results").querySelectorAll(".not-this").forEach(b => b.onclick = () => notThis(list, backups, +b.dataset.i));
 }
 
 function renderGrid(list) {
@@ -869,7 +886,7 @@ async function run() {
         ? "We didn't find anything that really fits, so we're not guessing. Try other words, or switch to Browse 30 to see the nearest results."
         : "Try describing it differently: a mood, a plot detail, an actor's role or a setting.");
     } else {
-      ai ? renderPicks(list) : renderGrid(list);
+      ai ? renderPicks(list, [...(data.backups || [])]) : renderGrid(list);
       if (ai) { setRefining(previous ? `${previous}. ${text}` : text); q.value = ""; autosize(); }
     }
   } catch (err) {

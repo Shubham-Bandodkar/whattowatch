@@ -17,6 +17,7 @@ MAX_TITLE_HITS = 6
 MAX_KEYWORD_HITS = 12   # keyword-tagged films added even when the embedding search missed them
 KEYWORD_WEIGHT = 0.08   # score boost per matching keyword (at most 2 count)
 TOP_SIMILAR = 5         # titles shown under "More like ..." after a title search
+SIMILAR_BACKUPS = 5     # more of them, kept for the "Not this" button
 
 
 def find_candidates(query: str, previous_query: str | None = None,
@@ -86,12 +87,15 @@ def title_result(query: str, services: list[str] | None = None) -> dict | None:
     if not matches:
         return None
     # The title itself always shows (it was asked for by name); "More like" respects the apps filter
-    similar = similar_to(matches[0]["id"], top_k=SERVICE_POOL // 2 if services else TOP_SIMILAR,
+    wanted = TOP_SIMILAR + SIMILAR_BACKUPS
+    similar = similar_to(matches[0]["id"], top_k=SERVICE_POOL // 2 if services else wanted,
                          exclude={m["id"] for m in matches})
-    similar = keep_on_services(similar, services or [], TOP_SIMILAR)
-    movies = matches + [{**m, "match": "similar", "reason": None} for m in similar]
+    similar = [{**m, "match": "similar", "reason": None}
+               for m in keep_on_services(similar, services or [], wanted)]
+    movies = matches + similar[:TOP_SIMILAR]
     debug = {"title_matches": [m["title"] for m in matches], "seconds": {"search": round(time.perf_counter() - t, 2)}}
-    return {"movies": movies, "llm_used": False, "error": None, "title_search": True, "debug": debug}
+    return {"movies": movies, "backups": similar[TOP_SIMILAR:], "llm_used": False, "error": None,
+            "title_search": True, "debug": debug}
 
 
 def recommend(query: str, previous_query: str | None = None, services: list[str] | None = None) -> dict:
