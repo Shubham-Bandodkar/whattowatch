@@ -74,6 +74,18 @@ def home():
     return FileResponse(STATIC / "index.html")
 
 
+# Browser tab, iPhone home screen, large icon; /favicon.ico for browsers that ask for it anyway
+ICONS = {"icon.svg": "icon.svg", "icon-180.png": "icon-180.png", "icon-512.png": "icon-512.png",
+         "favicon.ico": "icon-180.png"}
+
+
+@app.get("/{name}")
+def icon(name: str):
+    if name not in ICONS:
+        raise HTTPException(404)
+    return FileResponse(STATIC / ICONS[name], headers={"Cache-Control": "public, max-age=604800"})
+
+
 @app.get("/api/search")
 def api_search(request: Request, q: str = Query(..., max_length=1000), k: int = Query(30, ge=1, le=50),
                services: str | None = Query(None, max_length=200)):
