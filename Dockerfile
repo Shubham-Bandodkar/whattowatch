@@ -17,6 +17,8 @@ RUN python -c "from app.embeddings import get_model; get_model()"
 
 # Titles + vectors made by: python -m scripts.export_deploy_data
 COPY deploy/data ./data
+# Wikipedia plots ship xz-compressed and without their keyword index; unpack and index them here
+RUN python -c "from app.plots import unpack; unpack()"
 
 # Render (and most hosts) pass the port in $PORT
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

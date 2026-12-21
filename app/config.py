@@ -35,6 +35,10 @@ DEFAULT_COUNTRY = os.getenv("DEFAULT_COUNTRY", "IN")
 
 # Phase 6: limits for a public site. 0 turns a limit off.
 CACHE_PATH = ROOT / os.getenv("CACHE_PATH", "data/cache.db")
+PLOTS_PATH = ROOT / os.getenv("PLOTS_PATH", "data/plots.db")
+# Vectors of plot passages (scripts/embed_passages.py), for well-known titles
+PASSAGE_VECTORS_PATH = ROOT / os.getenv("PASSAGE_VECTORS_PATH", "data/passage_vectors.npy")
+PASSAGE_INDEX_PATH = ROOT / os.getenv("PASSAGE_INDEX_PATH", "data/passage_index.npy")   # Wikipedia plots (scripts.import_plots)
 AI_SEARCHES_PER_MINUTE = _int("AI_SEARCHES_PER_MINUTE", 10)   # per visitor
 SUGGESTIONS_PER_MINUTE = _int("SUGGESTIONS_PER_MINUTE", 180)   # per visitor, search-box suggestions
 AI_SEARCHES_PER_DAY = _int("AI_SEARCHES_PER_DAY", 100)        # per visitor

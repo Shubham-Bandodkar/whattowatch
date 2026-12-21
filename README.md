@@ -138,6 +138,25 @@ the rerank (`app/recommender.py`):
 
 Both only add movies that exist in the database, and both work (minus the rewrite) without an LLM.
 
+### Remembered scenes: full plots from Wikipedia
+
+TMDB overviews are 2-3 sentences, so "a man escapes prison through a sewer pipe" had nothing to
+match. `scripts/import_plots.py` downloads the "Plot" section of each title's English Wikipedia
+article (linked through Wikidata; ~60k titles with 20+ votes), and `scripts/embed_passages.py`
+gives each 3-sentence passage of well-known titles (200+ votes) its own vector.
+At search time (`app/plots.py`):
+
+- **Keyword search over every plot** (SQLite FTS5, BM25): rare shared words ("sewage", "pipe").
+- **Meaning search over passages**, only for the ~400 films already in play, so it takes
+  milliseconds: "only his shoes and hat are left" matches "killed by a train".
+- The best matching passage goes to the picking LLM, which judges whether the scene fits.
+
+The same request always gives the same plot matches; the LLM's memory is no longer needed for
+well-documented films. Plot text is CC BY-SA, credited in the footer.
+
+    python -m scripts.import_plots --min-votes 20   # ~1 hour, resumes; builds the keyword index
+    python -m scripts.embed_passages                # passage vectors
+
 ## Test UI
 
 ```bash

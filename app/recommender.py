@@ -5,12 +5,14 @@ from app import cache, config
 
 from app.filters import LANGUAGE_WORDS, Filters, genres_in_text, media_type_in_text, without_filter_words
 from app.like_but import LikeBut, parse as parse_like
+from app.embeddings import embed_query
+from app.plots import best_passage, passage_matches, plot_hits
 from app.providers import keep_on_services
 from app.keywords import keyword_hits
 from app.query_rewrite import identify, rewrite
 from app.remakes import related, relation_note, remake_query_title
 from app.rerank import rerank
-from app.retrieval import get_movies, search_lock, search_many, similar_to, steer
+from app.retrieval import blended_score, get_movies, search_lock, search_many, similar_to, steer
 from app.titles import exact_title, lookup_titles, titles_in_query
 
 CANDIDATES = 30
@@ -18,6 +20,10 @@ SERVICE_POOL = 100       # with an apps filter, check this many matches for the 
 MAX_TITLE_HITS = 6
 MAX_KEYWORD_HITS = 12   # keyword-tagged films added even when the embedding search missed them
 KEYWORD_WEIGHT = 0.08   # score boost per matching keyword (at most 2 count)
+PLOT_POOL = 300            # keyword plot matches looked at (their passages are compared too)
+PLOT_SLOTS = 8             # best plot matches that always reach the LLM, with their passage
+PLOT_WORDS_WEIGHT = 0.05   # extra for rare words shared with the full plot (BM25, 0-1)
+WORDS_ONLY_CLOSENESS = 0.6 # stands in for passage similarity when a title has no passage vectors
 GUESS_NOTE = "The query step named this as a film that may be the one described"
 TOP_SIMILAR = 5         # titles shown under "More like ..." after a title search
 SIMILAR_BACKUPS = 5     # more of them, kept for the "Not this" button
@@ -137,7 +143,29 @@ def _search(full_query: str, rw, size: int = CANDIDATES, like: LikeBut | None = 
     kw_extra = sorted(kw_extra, key=lambda m: m["score"], reverse=True)[:MAX_KEYWORD_HITS]
     found = sorted(found + kw_extra, key=lambda m: m["score"], reverse=True)
 
-    # 3. Title matches: names in the query ("prince ashoka") and titles the LLM suggested.
+    # 3. Plot matches. TMDB's 2-3 sentence overview usually leaves out the scene the user
+    #    remembers; the full Wikipedia plot often has it. Two signals: rare shared words over
+    #    all plots (keyword search), and for the films in play, the plot passage closest in
+    #    meaning to the request. They are ranked like the main search (with the popularity
+    #    boost: people remember well-known films), and the best few always reach the LLM with
+    #    their passage, which it uses to judge whether the scene fits.
+    words = plot_hits(f"{full_query} {' '.join(rw.keywords)}", filters, limit=PLOT_POOL)
+    by_id = {m["id"]: m for m in found}
+    by_id.update({m["id"]: m for m in get_movies([i for i in words if i not in by_id], full_query, filters.genres)})
+    query_vectors = [embed_query(t)[0] for t in dict.fromkeys(t for t in texts if t)]
+    meaning = passage_matches(query_vectors, list(by_id))
+    plot_rank = {}
+    for i, m in by_id.items():
+        if i in meaning or i in words:
+            # Titles without passage vectors (less known ones) rank by their shared words alone
+            closeness = meaning[i][0] if i in meaning else WORDS_ONLY_CLOSENESS * words[i]
+            plot_rank[i] = blended_score(closeness, m["vote_count"], m["rating"]) + PLOT_WORDS_WEIGHT * words.get(i, 0)
+    for i, r in plot_rank.items():   # a film scores by its summary or its plot, whichever fits better
+        by_id[i]["score"] = round(max(by_id[i]["score"], r), 4)
+    found.sort(key=lambda m: m["score"], reverse=True)
+    plot_picks = [by_id[i] for i in sorted(plot_rank, key=plot_rank.get, reverse=True)[:PLOT_SLOTS]]
+
+    # 4. Title matches: names in the query ("prince ashoka") and titles the LLM suggested.
     #    Only movies that exist in the database can come back.
     title_ids = list(dict.fromkeys(titles_in_query(full_query) + lookup_titles(rw.titles)))[:MAX_TITLE_HITS]
     in_found = {m["id"] for m in found}
@@ -145,16 +173,24 @@ def _search(full_query: str, rw, size: int = CANDIDATES, like: LikeBut | None = 
 
     # Title matches always reach the LLM, but are ranked by score like everything else:
     # one-word titles ("Chemistry", "Wrestlers") match by accident more often than not.
-    candidates = sorted(found[:size - len(extra)] + extra, key=lambda m: m["score"], reverse=True)
+    # The best plot matches are kept too, so the LLM can read their passages.
+    sure = extra + [m for m in plot_picks if m["id"] not in {e["id"] for e in extra}]
+    rest = [m for m in found if m["id"] not in {e["id"] for e in sure}]
+    candidates = sorted(rest[:size - len(sure)] + sure, key=lambda m: m["score"], reverse=True)
     # The LLM's own guesses ("the movie where...") are flagged for the picking step, because
     # short overviews often leave out the very scene the user remembers.
     guessed = set(lookup_titles(rw.titles)) - set(titles_in_query(full_query))
     candidates = [{**m, "note": m.get("note") or GUESS_NOTE} if m["id"] in guessed else m for m in candidates]
+    # The best plot matches carry the passage that matched, so the picking LLM can judge the scene
+    shown = {m["id"] for m in plot_picks}
+    candidates = [{**m, "passage": meaning[m["id"]][1] if m["id"] in meaning else best_passage(m["id"], full_query)}
+                  if m["id"] in shown else m for m in candidates]
     if like:   # X itself is not an answer to "like X"; X's language and genres rank higher
         candidates = _like_boost([m for m in candidates if m["id"] != like.movie_id], like, filters)
         candidates = _with_remakes(candidates, like, filters, size)
     debug = {"search_text": rw.search_text, "suggested_titles": rw.titles, "keywords": rw.keywords, "filters": filters.describe(),
-             "title_matches": [m["title"] for m in extra]}
+             "title_matches": [m["title"] for m in extra],
+             "plot_matches": [m["title"] for m in candidates if m.get("passage")]}
     if like:
         debug["like"] = {"id": like.movie_id, "twist": like.twist}
     return candidates, debug

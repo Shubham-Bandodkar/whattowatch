@@ -32,6 +32,9 @@ Rules:
 - Prefer a close match on plot and mood over popularity.
 - A NOTE saying a candidate is a remake or the original of a title the user named means it is
   that title in another version: for "X but <language>", it is the best pick.
+- A PLOT PASSAGE is the part of the film's full plot (from Wikipedia) that shares words with
+  the request. When the user describes a scene, judge by it: a passage that shows that scene
+  makes the film a strong pick even if the overview doesn't mention it.
 - A NOTE saying the query step named a candidate means the user may be describing that film.
   If you know it has the scene or detail described, pick it first as "strong", even when its
   overview doesn't mention that detail.
@@ -63,16 +66,23 @@ def _kind(m: dict) -> str:
     return f"movie, {m['runtime'] or '?'} min"
 
 
+PASSAGE_CHARS = 320   # longest plot passage shown to the LLM
+
+
 def format_candidates(candidates: list[dict]) -> str:
     """A compact text listing; keeps the prompt small (about 3k tokens for 30 movies)."""
     lines = []
     for m in candidates:
         overview = m["overview"] if len(m["overview"]) <= 350 else m["overview"][:350] + "…"
+        passage = m.get("passage") or ""
+        if len(passage) > PASSAGE_CHARS:   # keeps the prompt within Groq's free per-minute token limit
+            passage = passage[:PASSAGE_CHARS].rsplit(" ", 1)[0] + "…"
         lines.append(
             f"id={m['id']} | {m['title']} ({m['year']}) | {', '.join(m['genres'])} | "
             f"{LANGUAGE_NAMES.get(m.get('language'), m.get('language') or '?')} | "
             f"{_kind(m)} | rating {m['rating']:.1f} | "
             + (f"NOTE: {m['note']} | " if m.get("note") else "") + overview
+            + (f" | PLOT PASSAGE: {passage}" if passage else "")
         )
     return "\n".join(lines)
 

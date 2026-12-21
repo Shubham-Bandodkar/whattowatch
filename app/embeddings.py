@@ -89,5 +89,11 @@ def embed_documents(texts: list[str], batch_size: int = 64, show_progress: bool 
     return vectors
 
 
-def embed_query(text: str) -> np.ndarray:
+@lru_cache(maxsize=32)
+def _embed_query(text: str) -> np.ndarray:
     return _encode([QUERY_PREFIX + text])
+
+
+def embed_query(text: str) -> np.ndarray:
+    # Cached: one search embeds the same text for the movie search and the plot passages
+    return _embed_query(text).copy()
