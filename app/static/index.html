@@ -69,7 +69,7 @@
   }
   .hero p.lead { color: var(--muted); margin: 0 auto 30px; max-width: 560px; font-size: 16px; }
   body.has-results .hero { padding: 8px 0 18px; }
-  body.has-results .hero h1, body.has-results .hero p.lead { display: none; }
+  body.has-results .hero h1, body.has-results .hero p.lead, body.has-results .ai-pill { display: none; }
 
   .search {
     max-width: 760px; margin: 0 auto; text-align: left;
@@ -245,6 +245,41 @@
   .skel-pick { display: grid; grid-template-columns: 150px 1fr; gap: 22px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
   .skel-pick .p { aspect-ratio: 2/3; border-radius: 12px; }
   .skel-line { height: 14px; border-radius: 6px; margin-bottom: 12px; }
+  /* AI search in progress: a glowing sparkle and the steps it goes through */
+  .ai-think {
+    display: flex; gap: 18px; align-items: center; max-width: 560px; margin: 0 auto 22px; padding: 18px 20px;
+    border-radius: var(--radius); background: linear-gradient(135deg, rgba(140, 80, 255, .10), rgba(255, 61, 113, .08));
+    border: 1px solid rgba(160, 110, 255, .28); box-shadow: 0 10px 40px rgba(140, 80, 255, .12);
+  }
+  .ai-orb { position: relative; flex: none; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; }
+  .ai-orb::before {   /* the turning ring */
+    content: ""; position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(from 0deg, #8c50ff, var(--accent-2), var(--accent), #ffd36b, #8c50ff);
+    animation: spin 2.2s linear infinite;
+    -webkit-mask: radial-gradient(circle, transparent 58%, #000 60%); mask: radial-gradient(circle, transparent 58%, #000 60%);
+  }
+  .ai-orb::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: radial-gradient(circle, rgba(160, 110, 255, .35), transparent 70%); animation: glow 1.6s ease-in-out infinite; }
+  .ai-orb span { position: relative; z-index: 1; font-size: 24px; line-height: 1; color: #fff; text-shadow: 0 0 14px rgba(255, 140, 200, .9); animation: twinkle 1.6s ease-in-out infinite; }
+  .ai-think-title { font-size: 15px; margin-bottom: 8px; color: var(--text); }
+  .ai-think-title b { background: linear-gradient(90deg, #b28cff, var(--accent-2), var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .ai-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font-size: 13px; }
+  .ai-steps li { display: flex; align-items: center; gap: 8px; color: var(--dim); transition: color .3s; }
+  .ai-steps li::before { content: ""; flex: none; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--line-2); box-sizing: border-box; }
+  .ai-steps li.done { color: var(--muted); }
+  .ai-steps li.done::before { content: "✓"; border: 0; background: var(--good); color: #0b0b10; font-size: 10px; font-weight: 700; display: grid; place-items: center; }
+  .ai-steps li.now { color: var(--text); }
+  .ai-steps li.now::before { border-color: #b28cff; border-top-color: transparent; animation: spin .8s linear infinite; }
+  .ai-pill {
+    display: inline-flex; align-items: center; gap: 6px; margin-bottom: 16px; padding: 5px 12px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; letter-spacing: .02em; color: #d9c8ff;
+    background: rgba(140, 80, 255, .12); border: 1px solid rgba(160, 110, 255, .35);
+  }
+  .ai-pill .spark { color: #ffd36b; animation: twinkle 2.4s ease-in-out infinite; }
+  .ai-tag { display: inline-block; margin-right: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: #d9c8ff; background: rgba(140, 80, 255, .14); border: 1px solid rgba(160, 110, 255, .35); }
+  .btn-go .spark { display: none; font-size: 17px; line-height: 1; }
+  .btn-go.busy svg { display: none; }
+  .btn-go.busy .spark { display: inline-block; animation: spin 1.4s linear infinite; }
+  .btn-go.busy { filter: none; cursor: progress; }
   .loading-msg { text-align: center; color: var(--muted); font-size: 14px; margin: 0 0 18px; }
   .loading-msg .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 8px; animation: pulse 1s ease-in-out infinite; vertical-align: middle; }
   .empty { text-align: center; padding: 56px 20px; border: 1px dashed var(--line-2); border-radius: var(--radius); color: var(--muted); }
@@ -303,6 +338,9 @@
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
   @keyframes shimmer { to { background-position: -200% 0; } }
   @keyframes pulse { 50% { opacity: .3; transform: scale(.7); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes glow { 50% { opacity: .45; transform: scale(.9); } }
+  @keyframes twinkle { 50% { transform: scale(.82); opacity: .75; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
   @media (max-width: 640px) {
@@ -311,6 +349,8 @@
     .hero { padding: 24px 0 18px; }
     .hero p.lead { font-size: 15px; margin-bottom: 22px; }
     .btn-go span { display: none; }
+    .ai-think { gap: 14px; padding: 14px; }
+    .ai-orb { width: 46px; height: 46px; }
     .btn-go { width: 48px; padding: 0; justify-content: center; }
     .hint { display: none; }
     .chips { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; margin-left: -14px; margin-right: -14px; padding: 0 14px 4px; scrollbar-width: none; }
@@ -384,6 +424,7 @@
   </header>
 
   <section class="hero">
+    <span class="ai-pill"><span class="spark" aria-hidden="true">✦</span> AI-powered search · 97,000 movies &amp; shows</span>
     <h1>Describe a vibe.<br><em>Get the movie.</em></h1>
     <p class="lead">Tell us the plot you half remember, the mood you're in, or the kind of night you want. We'll find what to watch.</p>
 
@@ -399,7 +440,7 @@
         <div class="suggest" id="suggest" role="listbox" aria-label="Matching titles"></div>
         <button class="btn-go" id="go" type="submit">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <span>Find</span>
+          <span class="spark" aria-hidden="true">✦</span><span id="go-label">Find</span>
         </button>
       </div>
       <div class="search-foot">
@@ -448,7 +489,8 @@ const EXAMPLES = [
   ["🥐 Slow romance in Paris", "slow romantic drama set in Paris"],
   ["📺 Binge-able crime series", "gripping crime TV series I can binge over a weekend"],
 ];
-const LOADING_STEPS = ["Reading your vibe…", "Searching thousands of titles…", "Picking the best five…", "Writing why you'll like them…"];
+const LOADING_STEPS = ["Understanding what you're looking for", "Searching 97,000 movies and shows",
+  "Reading 51,000 full plots for your scene", "AI is picking your best 5", "Writing why you'll like each one"];
 const IMG = "https://image.tmdb.org/t/p/";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -848,23 +890,40 @@ function openDetail(m) {
 }
 $("detail").addEventListener("click", e => { if (e.target === $("detail")) $("detail").close(); });
 
+function aiThinking(steps) {
+  return `<div class="ai-think" role="status" aria-live="polite">
+    <div class="ai-orb" aria-hidden="true"><span>✦</span></div>
+    <div><div class="ai-think-title"><b>AI search</b> in progress</div>
+      <ol class="ai-steps" id="ai-steps">${steps.map((t, i) => `<li class="${i ? "" : "now"}">${t}</li>`).join("")}</ol></div>
+  </div>`;
+}
+
+function setBusy(busy) {
+  $("go").disabled = busy;
+  $("go").classList.toggle("busy", busy);
+  $("go-label").textContent = busy ? "Searching" : "Find";
+}
+
 function renderLoading() {
   $("status").innerHTML = ""; $("notice").innerHTML = "";
-  const msg = `<p class="loading-msg" id="loading-msg"><span class="dot"></span>${LOADING_STEPS[0]}</p>`;
+  // Browse 30 skips the AI picking step, so it shows only the search steps
+  const steps = mode === "ai" ? LOADING_STEPS : LOADING_STEPS.slice(0, 3);
   if (mode === "ai") {
-    $("results").innerHTML = msg + `<div class="picks">${Array.from({length: 3}, () => `
+    $("results").innerHTML = aiThinking(steps) + `<div class="picks">${Array.from({length: 3}, () => `
       <div class="skel-pick"><div class="p skel"></div><div>
         <div class="skel-line skel" style="width:20%"></div><div class="skel-line skel" style="width:55%;height:22px"></div>
         <div class="skel-line skel" style="width:40%"></div><div class="skel-line skel" style="width:90%;height:48px;margin-top:18px"></div>
         <div class="skel-line skel" style="width:80%"></div></div></div>`).join("")}</div>`;
-    let step = 0;
-    loadingTimer = setInterval(() => {
-      step = Math.min(step + 1, LOADING_STEPS.length - 1);
-      const el = $("loading-msg"); if (el) el.innerHTML = `<span class="dot"></span>${LOADING_STEPS[step]}`;
-    }, 1600);
   } else {
-    $("results").innerHTML = `<div class="grid">${Array.from({length: 12}, () => `<div><div class="poster skel"></div><div class="skel-line skel" style="width:80%;margin-top:10px"></div></div>`).join("")}</div>`;
+    $("results").innerHTML = aiThinking(steps) + `<div class="grid">${Array.from({length: 12}, () => `<div><div class="poster skel"></div><div class="skel-line skel" style="width:80%;margin-top:10px"></div></div>`).join("")}</div>`;
   }
+  // Steps tick off on a timer (the server answers in one go); the last one stays until results arrive
+  let step = 0;
+  loadingTimer = setInterval(() => {
+    if (step >= steps.length - 1) return;
+    step++;
+    document.querySelectorAll("#ai-steps li").forEach((li, i) => li.className = i < step ? "done" : i === step ? "now" : "");
+  }, 1500);
 }
 
 function renderMessage(icon, title, text, retry) {
@@ -892,7 +951,7 @@ async function run() {
   const ai = mode === "ai";
   showingWatchlist = false; showingSurprise = false;
   document.body.classList.add("has-results");
-  $("go").disabled = true;
+  setBusy(true);
   renderLoading();
   const t0 = performance.now();
   const url = ai
@@ -914,7 +973,7 @@ async function run() {
       ? `<span class="count">Found <b>${esc(list[0].title)}</b>, plus ${list.filter(m => m.match === "similar").length} like it · ${secs}s</span>`
       : ai && data.like
       ? `<span class="count"><b>${list.length}</b> ${list.length === 1 ? "pick" : "picks"} like <b>${esc(data.like.title)}</b>${data.like.twist ? `, but ${esc(data.like.twist)}` : ""}${myApps.length ? ` on ${esc(appNames())}` : ""} · ${secs}s</span>`
-      : `<span class="count"><b>${list.length}</b> ${ai ? (list.length === 1 ? "pick" : "picks") : "matches"} for “${esc(text.length > 60 ? text.slice(0, 60) + "…" : text)}”${myApps.length ? ` on ${esc(appNames())}` : ""} · ${secs}s</span>`)
+      : `<span class="count">${ai && data.llm_used ? `<span class="ai-tag">✦ AI picks</span> ` : ""}<b>${list.length}</b> ${ai ? (list.length === 1 ? "pick" : "picks") : "matches"} for “${esc(text.length > 60 ? text.slice(0, 60) + "…" : text)}”${myApps.length ? ` on ${esc(appNames())}` : ""} · ${secs}s</span>`)
       + (ai ? renderDebug(data) : "")
       + `<button type="button" class="link-btn share-all" id="share-all" title="Share these results">↗ Share results</button>`;
     $("share-all").onclick = () => shareResults($("share-all"), ai && data.title_search ? list[0] : null);
@@ -939,7 +998,7 @@ async function run() {
     else renderMessage("⚠️", "Something went wrong", err.message || "The server didn't answer.", true);
   } finally {
     clearInterval(loadingTimer);
-    $("go").disabled = false;
+    setBusy(false);
   }
 }
 
