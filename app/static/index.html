@@ -647,7 +647,6 @@ function metaTags(m) {
 }
 const compact = n => Intl.NumberFormat("en", {notation: "compact"}).format(n || 0);
 const fmtRuntime = min => min >= 60 ? `${Math.floor(min / 60)}h ${min % 60 ? (min % 60) + "m" : ""}`.trim() : `${min}m`;
-const tmdbUrl = m => `https://www.themoviedb.org/${m.media_type === "tv" ? "tv" : "movie"}/${m.tmdb_id ?? Math.abs(m.id)}`;
 const titleId = m => `${m.media_type}-${m.tmdb_id ?? Math.abs(m.id)}`;
 
 // Streaming platforms (loaded per title; hidden if unavailable)
@@ -829,9 +828,15 @@ function loadProviders(m, el) {
   el.innerHTML = `<span class="prov-skel skel"></span><span class="prov-skel skel"></span>`;
   provCache.get(key).then(p => {
     if (!p) { el.innerHTML = ""; return; }
-    const badge = x => `<a class="prov" href="${esc(appUrl(x.name, m, p.link || tmdbUrl(m)))}" target="_blank" rel="noopener" title="Open ${esc(x.name)}">${x.logo ? `<img src="${IMG}w92${esc(x.logo)}" alt="" onerror="this.remove()">` : ""}${esc(x.name)}</a>`;
-    if (p.stream.length) el.innerHTML = `<span class="lbl">Stream on</span>${p.stream.slice(0, 4).map(badge).join("")}`;
-    else if (p.rent.length || p.buy.length) el.innerHTML = `<span class="lbl">Rent or buy</span>${[...p.rent, ...p.buy].filter((x, i, a) => a.findIndex(y => y.name === x.name) === i).slice(0, 3).map(badge).join("")}`;
+    // Apps we know open their own search; others are shown as a plain label, not a link
+    const badge = x => {
+      const url = appUrl(x.name, m, null), inner = `${x.logo ? `<img src="${IMG}w92${esc(x.logo)}" alt="" onerror="this.remove()">` : ""}${esc(x.name)}`;
+      return url ? `<a class="prov" href="${esc(url)}" target="_blank" rel="noopener" title="Open ${esc(x.name)}">${inner}</a>` : `<span class="prov">${inner}</span>`;
+    };
+    // One badge per app: "Amazon Prime Video" and "... with Ads" open the same place
+    const oneEach = list => list.filter((x, i, a) => a.findIndex(y => (appUrl(y.name, m, y.name)) === appUrl(x.name, m, x.name)) === i);
+    if (p.stream.length) el.innerHTML = `<span class="lbl">Stream on</span>${oneEach(p.stream).slice(0, 4).map(badge).join("")}`;
+    else if (p.rent.length || p.buy.length) el.innerHTML = `<span class="lbl">Rent or buy</span>${oneEach([...p.rent, ...p.buy]).slice(0, 3).map(badge).join("")}`;
     else el.innerHTML = `<span class="lbl">Not streaming in your region right now</span>`;
   });
 }
@@ -871,7 +876,7 @@ function renderPicks(list, backups, freshIndex) {
           <div class="foot-actions"><span class="trailer-slot" data-i="${i}"></span>
             <button type="button" class="link-btn share-one" data-i="${i}" title="Share this title">↗ Share</button>
             ${swapping && m.match !== "title" ? `<button type="button" class="link-btn not-this" data-i="${i}" title="Swap for the next best match">✕ Not this</button>` : ""}
-            <a class="link-btn" href="${tmdbUrl(m)}" target="_blank" rel="noopener"><span><span class="m-hide">More on </span>TMDB ↗</span></a></div>
+            </div>
         </div>
       </div>
     </article>`).join("")}</div>`;
@@ -907,7 +912,7 @@ function openDetail(m) {
       <p class="overview">${esc(m.overview)}</p>
       <div class="pick-foot"><div class="providers" id="detail-prov"></div>
         <div class="foot-actions">${heartBtn(m, 0)}<span class="trailer-slot" id="detail-trailer"></span>
-          <a class="link-btn" href="${tmdbUrl(m)}" target="_blank" rel="noopener"><span><span class="m-hide">More on </span>TMDB ↗</span></a></div></div>
+          </div></div>
     </div>`;
   loadProviders(m, $("detail-prov"));
   loadTrailer(m, $("detail-trailer"));
