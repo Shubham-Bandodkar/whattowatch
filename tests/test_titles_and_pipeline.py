@@ -185,3 +185,5 @@ def test_suggestions_start_with_typed_text_and_forgive_typos():
     assert titles(suggest("dark kn"))[0] == "The Dark Knight"      # leading "The" is optional
     assert titles(suggest("dangl"))[0] == "Dangal"                  # typo
     assert suggest("x") == [] and len(suggest("the")) <= 6
+    assert titles(suggest("kal"))[0] == "Kal Ho Naa Ho"            # whole word, Indian title first
+    assert titles(suggest("shaw"))[0] == "The Shawshank Redemption"  # typed letters beat folded spelling ("saw")

@@ -154,6 +154,41 @@ def exact_title(query: str, limit: int = 3) -> list[int]:
 
 SUGGEST_FUZZY_FROM = 4   # characters typed before typo-tolerant matching kicks in
 SUGGEST_FUZZY_SCORE = 88
+INDIAN_LANGUAGES = ("hi", "ta", "te", "ml", "kn", "bn", "mr", "pa", "gu", "or", "as", "ur")
+INDIAN_BOOST = 3         # most visitors are in India: an Indian title counts as 3x as well known
+TYPED_START_BOOST = 3    # the real title starts with exactly what was typed
+WHOLE_WORD_BOOST = 2     # ...and as a whole word
+SUGGEST_RERANK = 60      # best-known prefix matches that get the finer ranking
+
+
+def plain(text: str) -> str:
+    """Lowercase, accents and punctuation removed, but no spelling folding ("Bāhubali" -> "bahubali")."""
+    text = unicodedata.normalize("NFKD", text.lower())
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^\w\s]", " ", text).split())
+
+
+def _conn_titles(movie_ids: list[int]) -> list[tuple[int, str]]:
+    """Titles as written, for a few movie ids."""
+    if not movie_ids:
+        return []
+    conn = sqlite3.connect(config.DB_PATH)
+    rows = conn.execute(f"SELECT id, title FROM movies WHERE id IN ({','.join('?' * len(movie_ids))})",
+                        movie_ids).fetchall()
+    conn.close()
+    return rows
+
+
+@lru_cache(maxsize=1)
+def _indian_rows() -> frozenset[int]:
+    """Catalog rows of Indian-language titles, to rank them higher in suggestions."""
+    ids = _catalog()[0]
+    conn = sqlite3.connect(config.DB_PATH)
+    indian = {mid for (mid,) in conn.execute(
+        f"SELECT id FROM movies WHERE original_language IN ({','.join('?' * len(INDIAN_LANGUAGES))})",
+        INDIAN_LANGUAGES)}
+    conn.close()
+    return frozenset(i for i, mid in enumerate(ids) if mid in indian)
 
 
 @lru_cache(maxsize=1)
@@ -173,8 +208,8 @@ def _prefix_index() -> tuple[list[str], list[int]]:
 
 def suggest(text: str, limit: int = 6) -> list[int]:
     """Movie ids whose title starts with what was typed, best known first.
-    Falls back to close spellings ("dangl" -> Dangal) when few titles start with it."""
-    text = normalize(text)
+    Falls back to close spellings ("dangl" -> Dangal) when no title starts with it."""
+    raw, text = text, normalize(text)
     if len(text) < 2:
         return []
     ids, titles, years, votes, _ = _catalog()
@@ -186,7 +221,31 @@ def suggest(text: str, limit: int = 6) -> list[int]:
             break
         found.add(idx[k])
     found = {i for i in found if votes[i] >= MIN_PREFIX_VOTES} or found
-    ranked = sorted(found, key=lambda i: votes[i], reverse=True)
+    # normalize() folds spellings ("shaw" -> "saw", "kaal" -> "kal") so Hindi titles match however
+    # they're typed. For ranking, the title as actually written counts too: what was typed
+    # should start the real title, ideally as a whole word.
+    typed = plain(raw)
+    ranked = sorted(found, key=lambda i: votes[i], reverse=True)[:SUGGEST_RERANK]
+    written = dict(_conn_titles([ids[i] for i in ranked]))
+    indian = _indian_rows()
+
+    def weight(i):
+        w = votes[i] * (INDIAN_BOOST if i in indian else 1)
+        t = plain(written.get(ids[i], ""))
+        starts = [t] + [t[len(a):] for a in ("the ", "a ", "an ") if t.startswith(a)]
+        if any(k.startswith(typed) for k in starts):
+            w *= TYPED_START_BOOST                       # "shaw" -> Shawshank, not Saw
+            if any(k == typed or k.startswith(typed + " ") for k in starts):
+                w *= WHOLE_WORD_BOOST                    # "kal" -> Kal Ho Naa Ho before Kalifornia
+        return w
+
+    ranked.sort(key=weight, reverse=True)
+    # When some real titles start with exactly what was typed, show only those:
+    # "shaw" lists Shawshank, not "Saw" (which only matches after spelling folding)
+    exact = [i for i in ranked if weight(i) >= votes[i] * (INDIAN_BOOST if i in indian else 1) * TYPED_START_BOOST]
+    rest = [] if exact else ranked
+    ranked = exact
+    # Typo fallback when few real titles start with the text: "dangl" -> Dangal, "sholey" -> Sholay
     if len(ranked) < 2 and len(text) >= SUGGEST_FUZZY_FROM:
         # Typo: compare with the start of each title, cut to the length typed (+1)
         starts = [t[:len(text) + 1] for t in titles]
@@ -194,4 +253,5 @@ def suggest(text: str, limit: int = 6) -> list[int]:
                  process.extract(text, starts, scorer=fuzz.ratio, score_cutoff=SUGGEST_FUZZY_SCORE, limit=30)
                  if i not in found and votes[i] >= MIN_PREFIX_VOTES]
         ranked += [i for *_, i in sorted(close, reverse=True)[:3]]
+    ranked += [i for i in rest if i not in ranked]   # spelling-folded matches last
     return [ids[i] for i in ranked[:limit]]
