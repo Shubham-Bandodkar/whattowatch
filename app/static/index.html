@@ -962,7 +962,8 @@ function renderDebug(data) {
 
 // Search
 let inflight = null;
-async function run() {
+const pageCache = new Map();   // results already shown, so Back restores them instantly (no new AI call)
+async function run({fromHistory = false} = {}) {
   const text = q.value.trim();
   if (text.length < 3) { q.focus(); return; }
   if (inflight) inflight.abort();
@@ -976,15 +977,26 @@ async function run() {
   const url = ai
     ? `/api/recommend?q=${encodeURIComponent(text)}${previous ? `&previous=${encodeURIComponent(previous)}` : ""}${appsParam()}`
     : `/api/search?q=${encodeURIComponent(text)}${appsParam()}`;
-  history.replaceState(null, "", `?q=${encodeURIComponent(ai && previous ? `${previous}. ${text}` : text)}${ai ? "" : "&mode=all"}`);
+  // Each search gets its own entry in the browser history, so Back returns to the previous search
+  const address = `?q=${encodeURIComponent(ai && previous ? `${previous}. ${text}` : text)}${ai ? "" : "&mode=all"}`;
+  const state = {q: text, prev: ai ? previous : null, mode};
+  if (!fromHistory) {
+    if (location.search === address) history.replaceState(state, "", address);
+    else history.pushState(state, "", address);
+  }
   try {
-    const res = await fetch(url, {signal: inflight.signal});
-    if (!res.ok) {
-      let detail = res.statusText;
-      try { const j = await res.json(); detail = typeof j.detail === "string" ? j.detail : (j.detail?.[0]?.msg || detail); } catch {}
-      const e = new Error(detail); e.status = res.status; throw e;
+    let data = fromHistory ? pageCache.get(url) : null;
+    if (!data) {
+      const res = await fetch(url, {signal: inflight.signal});
+      if (!res.ok) {
+        let detail = res.statusText;
+        try { const j = await res.json(); detail = typeof j.detail === "string" ? j.detail : (j.detail?.[0]?.msg || detail); } catch {}
+        const e = new Error(detail); e.status = res.status; throw e;
+      }
+      data = await res.json();
+      pageCache.set(url, data);
+      if (pageCache.size > 30) pageCache.delete(pageCache.keys().next().value);
     }
-    const data = await res.json();
     const list = (ai ? data.movies : data.results) || [];
     lastList = list;
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
@@ -1073,6 +1085,26 @@ function shareResults(anchor, titleHit) {
   const query = new URLSearchParams(location.search).get("q") || "";
   share(`🎬 What to watch for “${query}”, picked by Plotline:`, location.href, anchor);
 }
+
+// Back / Forward: show the search that history entry belongs to, or the home page
+function goHome() {
+  if (inflight) inflight.abort();
+  setBusy(false);
+  document.body.classList.remove("has-results");
+  $("results").innerHTML = ""; $("status").innerHTML = ""; $("notice").innerHTML = "";
+  showingWatchlist = false; showingSurprise = false; lastList = [];
+  setRefining(null); q.value = ""; autosize();
+}
+window.addEventListener("popstate", e => {
+  document.querySelectorAll("dialog[open]").forEach(d => d.close());
+  const p = new URLSearchParams(location.search);
+  const s = e.state || (p.get("q") ? {q: p.get("q"), prev: null, mode: p.get("mode") === "all" ? "all" : "ai"} : null);
+  if (!s) return goHome();
+  setMode(s.mode);
+  setRefining(s.mode === "ai" ? s.prev : null);
+  q.value = s.q; autosize();
+  run({fromHistory: true});
+});
 
 // Shareable links: /?q=...&mode=all
 const params = new URLSearchParams(location.search);
