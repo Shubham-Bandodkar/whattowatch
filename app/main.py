@@ -76,7 +76,7 @@ def home():
 
 # Browser tab, iPhone home screen, large icon; /favicon.ico for browsers that ask for it anyway
 ICONS = {"icon.svg": "icon.svg", "icon-180.png": "icon-180.png", "icon-512.png": "icon-512.png",
-         "favicon.ico": "icon-180.png"}
+         "favicon.ico": "icon-180.png", "og-image.jpg": "og-image.jpg"}   # og-image: link preview picture
 
 
 @app.get("/{name}")
