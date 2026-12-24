@@ -279,6 +279,9 @@
   .sheet { position: relative; display: grid; grid-template-columns: 220px 1fr; gap: 24px; padding: 22px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 20px; overflow: hidden; }
   .sheet h2 { margin: 0; font-size: 26px; line-height: 1.2; }
   .sheet .overview { -webkit-line-clamp: unset; }
+  .overview.open { -webkit-line-clamp: unset; display: block; }
+  .more-btn { justify-self: start; text-align: left; background: none; border: 0; padding: 0; margin-top: 4px; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
+  .more-btn:hover { text-decoration: underline; }
   .close { position: absolute; top: 12px; right: 12px; z-index: 2; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line-2); background: rgba(10,10,15,.6); cursor: pointer; font-size: 18px; line-height: 1; }
 
   .surprise-btn { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 7px 14px; font-size: 13px; cursor: pointer; }
@@ -344,7 +347,7 @@
     .pick-body { display: contents; }
     .pick-body > * { position: relative; z-index: 1; }
     .pick-body > .rank, .pick-body > h2, .pick-body > .meta { grid-column: 2; }
-    .pick-body > .why, .pick-body > .overview, .pick-body > .pick-foot { grid-column: 1 / -1; }
+    .pick-body > .why, .pick-body > .overview, .pick-body > .more-btn, .pick-body > .pick-foot { grid-column: 1 / -1; }
     .poster .ph { font-size: 15px; }
     .pick h2 { font-size: 18px; }
     .overview { -webkit-line-clamp: 4; }
@@ -775,6 +778,39 @@ $("trailer").addEventListener("close", () => $("player").replaceChildren());   /
 $("trailer").addEventListener("click", e => { if (e.target === $("trailer")) $("trailer").close(); });
 $("trailer-close").onclick = () => $("trailer").close();
 
+// Each app's own search page for a title. TMDB only gives one link to its own "watch" page,
+// so we open the app directly and search for the title there; unknown apps fall back to TMDB.
+const APP_SEARCH = [
+  [/netflix/i, "https://www.netflix.com/search?q="],
+  [/prime video|amazon video/i, "https://www.primevideo.com/search?phrase="],
+  [/hotstar|jio ?cinema/i, "https://www.hotstar.com/in/explore?search_query="],
+  [/zee5/i, "https://www.zee5.com/search?q="],
+  [/sony ?liv/i, "https://www.sonyliv.com/search?searchTerm="],
+  [/apple tv/i, "https://tv.apple.com/in/search?term="],
+  [/youtube/i, "https://www.youtube.com/results?search_query="],
+  [/google play/i, "https://play.google.com/store/search?c=movies&q="],
+  [/mx ?player/i, "https://www.mxplayer.in/search?q="],
+];
+function appUrl(name, m, fallback) {
+  const hit = APP_SEARCH.find(([re]) => re.test(name));
+  return hit ? hit[1] + encodeURIComponent(m.title) : fallback;
+}
+
+// "Read more" shows only under descriptions that are actually cut off.
+function markLongOverviews(root = document) {
+  root.querySelectorAll(".overview + .more-btn").forEach(b => {
+    const o = b.previousElementSibling;
+    b.hidden = !o.classList.contains("open") && o.scrollHeight <= o.clientHeight + 2;
+  });
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest(".more-btn");
+  if (!b) return;
+  const open = b.previousElementSibling.classList.toggle("open");
+  b.textContent = open ? "Show less" : "Read more";
+});
+window.addEventListener("resize", () => markLongOverviews());
+
 function loadProviders(m, el) {
   const key = titleId(m);
   if (!provCache.has(key)) {
@@ -784,7 +820,7 @@ function loadProviders(m, el) {
   el.innerHTML = `<span class="prov-skel skel"></span><span class="prov-skel skel"></span>`;
   provCache.get(key).then(p => {
     if (!p) { el.innerHTML = ""; return; }
-    const badge = x => `<a class="prov" href="${esc(p.link || tmdbUrl(m))}" target="_blank" rel="noopener" title="${esc(x.name)}">${x.logo ? `<img src="${IMG}w92${esc(x.logo)}" alt="" onerror="this.remove()">` : ""}${esc(x.name)}</a>`;
+    const badge = x => `<a class="prov" href="${esc(appUrl(x.name, m, p.link || tmdbUrl(m)))}" target="_blank" rel="noopener" title="Open ${esc(x.name)}">${x.logo ? `<img src="${IMG}w92${esc(x.logo)}" alt="" onerror="this.remove()">` : ""}${esc(x.name)}</a>`;
     if (p.stream.length) el.innerHTML = `<span class="lbl">Stream on</span>${p.stream.slice(0, 4).map(badge).join("")}`;
     else if (p.rent.length || p.buy.length) el.innerHTML = `<span class="lbl">Rent or buy</span>${[...p.rent, ...p.buy].filter((x, i, a) => a.findIndex(y => y.name === x.name) === i).slice(0, 3).map(badge).join("")}`;
     else el.innerHTML = `<span class="lbl">Not streaming in your region right now</span>`;
@@ -820,7 +856,7 @@ function renderPicks(list, backups, freshIndex) {
         <h2>${esc(m.title)} <span class="yr">${m.year ? `(${esc(m.year)})` : ""}</span></h2>
         ${metaTags(m)}
         ${m.reason ? `<p class="why"><b>${m.relation ? "How it's linked" : m.match === "loose" ? "How it's related" : "Why you'll like it"}</b>${esc(m.reason)}</p>` : ""}
-        <p class="overview">${esc(m.overview)}</p>
+        <p class="overview">${esc(m.overview)}</p><button type="button" class="more-btn" hidden>Read more</button>
         <div class="pick-foot">
           <div class="providers" data-i="${i}"></div>
           <div class="foot-actions"><span class="trailer-slot" data-i="${i}"></span>
@@ -830,6 +866,7 @@ function renderPicks(list, backups, freshIndex) {
         </div>
       </div>
     </article>`).join("")}</div>`;
+  markLongOverviews($("results"));
   document.querySelectorAll(".pick .providers").forEach(el => loadProviders(list[+el.dataset.i], el));
   document.querySelectorAll(".pick .trailer-slot").forEach(el => loadTrailer(list[+el.dataset.i], el));
   bindHearts(list, $("results"));
