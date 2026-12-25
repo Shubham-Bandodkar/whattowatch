@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Plotline: describe a vibe, find it on Netflix",
+  "short_name": "Plotline",
+  "version": "0.1.0",
+  "description": "Search Netflix by plot, mood or a scene you remember. Right-click any text to find it on Plotline.",
+  "icons": {"16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png"},
+  "action": {"default_title": "Open Plotline", "default_icon": {"16": "icons/icon-16.png", "32": "icons/icon-32.png"}},
+  "background": {"service_worker": "background.js"},
+  "permissions": ["contextMenus"],
+  "host_permissions": ["https://plotline.co.in/*"],
+  "content_scripts": [{
+    "matches": ["https://www.netflix.com/*"],
+    "js": ["netflix.js"],
+    "run_at": "document_idle"
+  }]
+}
