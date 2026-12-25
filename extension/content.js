@@ -1,11 +1,22 @@
-// Plotline on Netflix: when the Netflix search box holds a description ("a man escapes prison
-// through a sewer pipe") instead of a name, offer to search it with Plotline, and show the
-// best picks that are on Netflix India in a side panel. Clicking a pick searches it on Netflix.
+// Plotline on Netflix, Prime Video and JioHotstar: when the app's search box holds a description
+// ("a man escapes prison through a sewer pipe") instead of a name, offer to search it with Plotline,
+// and show the best picks that are on that app in India. Clicking a pick searches it in the app.
 (() => {
-  const MIN_WORDS = 3;            // fewer words is probably a name: Netflix's own search handles it
+  // Each app: Plotline's name for it, where its search text sits in the address, and its search page
+  const SITES = {
+    "www.netflix.com":   {service: "netflix", name: "Netflix",     color: "#e50914", param: "q",
+                          search: t => `/search?q=${encodeURIComponent(t)}`},
+    "www.primevideo.com":{service: "prime",   name: "Prime Video", color: "#1a98ff", param: "phrase",
+                          search: t => `/search?phrase=${encodeURIComponent(t)}`},
+    "www.hotstar.com":   {service: "hotstar", name: "JioHotstar",  color: "#1f80e0", param: "search_query",
+                          search: t => `/in/explore?search_query=${encodeURIComponent(t)}`},
+  };
+  const SITE = SITES[location.hostname];
+  if (!SITE) return;
+  const MIN_WORDS = 3;            // fewer words is probably a name: the app's own search handles it
   const IMG = "https://image.tmdb.org/t/p/w185";
 
-  // Everything lives in a shadow root, so Netflix's styles and ours never mix
+  // Everything lives in a shadow root, so the app's styles and ours never mix
   const host = document.createElement("div");
   host.id = "plotline-ext";
   const root = host.attachShadow({mode: "open"});
@@ -37,7 +48,7 @@
     .meta { color: #a7a3b5; font-size: 12px; margin-top: 3px; }
     .why { margin-top: 8px; font-size: 13px; line-height: 1.4; color: #e6e3ee; }
     .go { margin-top: 10px; border: 0; padding: 7px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
-      background: #e50914; color: #fff; }
+      background: ${SITE.color}; color: #fff; }
     .go:hover { filter: brightness(1.1); }
     .msg { color: #cfcbd9; font-size: 14px; line-height: 1.5; padding: 24px 4px; text-align: center; }
     .note { font-size: 12px; color: #ffcf8a; background: rgba(255,170,60,.08); border: 1px solid rgba(255,170,60,.25);
@@ -54,7 +65,7 @@
   <aside class="panel" role="dialog" aria-label="Plotline picks">
     <div class="head"><b>✦ Plotline</b><span class="q"></span><button class="x" type="button" title="Close">✕</button></div>
     <div class="body"></div>
-    <div class="foot">Picks on Netflix India. <a target="_blank" rel="noopener">See every app on plotline.co.in ↗</a></div>
+    <div class="foot">Picks on ${SITE.name} India. <a target="_blank" rel="noopener">See every app on plotline.co.in ↗</a></div>
   </aside>`;
   document.documentElement.appendChild(host);
 
@@ -63,14 +74,18 @@
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   let current = "", asked = "";
 
-  // What's in Netflix's search box: Netflix keeps it in the address (/search?q=...) as you type
-  function netflixQuery() {
-    if (!location.pathname.startsWith("/search")) return "";
-    return (new URLSearchParams(location.search).get("q") || "").trim();
+  // What's in the app's search box: from the address when the app keeps it there (Netflix does, as you
+  // type), otherwise from the search box itself. Only the search box is read, nothing else on the page.
+  const SEARCH_BOX = 'input[type="search"], input[name*="search" i], input[placeholder*="search" i], input[aria-label*="search" i]';
+  function appQuery() {
+    const fromAddress = new URLSearchParams(location.search).get(SITE.param);
+    if (fromAddress) return fromAddress.trim();
+    const box = document.querySelector(SEARCH_BOX);
+    return (box && box.value || "").trim().slice(0, 300);
   }
 
   function update() {
-    const q = netflixQuery();
+    const q = appQuery();
     if (q === current) return;
     current = q;
     const isDescription = q.split(/\s+/).filter(Boolean).length >= MIN_WORDS;
@@ -84,8 +99,8 @@
     panel.classList.add("on");
     $(".q").textContent = `“${q}”`;
     $(".foot a").href = `https://plotline.co.in/?q=${encodeURIComponent(q)}`;
-    body.innerHTML = `<div class="spin"></div><p class="msg">AI is searching Netflix India…</p>`;
-    chrome.runtime.sendMessage({type: "recommend", q, services: "netflix"}, res => {
+    body.innerHTML = `<div class="spin"></div><p class="msg">AI is searching ${SITE.name} India…</p>`;
+    chrome.runtime.sendMessage({type: "recommend", q, services: SITE.service}, res => {
       if (asked !== q) return;   // a newer search took over
       if (!res || !res.ok) {
         body.innerHTML = `<p class="msg">${esc(res?.error || "Something went wrong. Please try again.")}</p>`;
@@ -98,7 +113,7 @@
   function render(data) {
     const list = data.movies || [];
     if (!list.length) {
-      body.innerHTML = `<p class="msg">Nothing on Netflix India fits that.<br>
+      body.innerHTML = `<p class="msg">Nothing on ${SITE.name} India fits that.<br>
         <a style="color:#ff7a45" target="_blank" rel="noopener" href="https://plotline.co.in/?q=${encodeURIComponent(asked)}">See where else it's streaming ↗</a></p>`;
       return;
     }
@@ -111,11 +126,11 @@
           <div class="t">${esc(m.title)} <small>${m.year ? `(${esc(m.year)})` : ""}</small></div>
           <div class="meta">${m.rating ? `★ ${Number(m.rating).toFixed(1)}` : ""}${m.media_type === "tv" ? " · Show" : ""}</div>
           ${m.reason ? `<div class="why">${esc(m.reason)}</div>` : ""}
-          <button class="go" type="button" data-i="${i}">▶ Find on Netflix</button>
+          <button class="go" type="button" data-i="${i}">▶ Find on ${SITE.name}</button>
         </div>
       </div>`).join("");
     body.querySelectorAll(".go").forEach(b => b.onclick = () => {
-      location.href = `/search?q=${encodeURIComponent(list[+b.dataset.i].title)}`;
+      location.href = SITE.search(list[+b.dataset.i].title);
     });
   }
 
@@ -125,7 +140,7 @@
   $(".x").onclick = close;
   document.addEventListener("keydown", e => { if (e.key === "Escape" && panel.classList.contains("on")) close(); }, true);
 
-  // Netflix is a single-page app: the address changes without a page load, so check it often
+  // These apps are single-page apps: the address changes without a page load, so check often
   setInterval(update, 400);
   update();
 })();
