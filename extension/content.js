@@ -51,6 +51,12 @@
       background: ${SITE.color}; color: #fff; }
     .go:hover { filter: brightness(1.1); }
     .msg { color: #cfcbd9; font-size: 14px; line-height: 1.5; padding: 24px 4px; text-align: center; }
+    .newq { display: none; align-items: center; gap: 10px; padding: 10px 18px; background: #1b1b24;
+      border-bottom: 1px solid #26262f; font-size: 13px; color: #cfcbd9; }
+    .newq.on { display: flex; }
+    .newq span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .newq button { border: 0; padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: 700;
+      color: #fff; background: linear-gradient(135deg, #ff7a45, #ff3d71); white-space: nowrap; }
     .note { font-size: 12px; color: #ffcf8a; background: rgba(255,170,60,.08); border: 1px solid rgba(255,170,60,.25);
       border-radius: 10px; padding: 8px 10px; margin-bottom: 12px; }
     .spin { width: 34px; height: 34px; margin: 30px auto 12px; border-radius: 50%;
@@ -64,6 +70,7 @@
   <button class="chip" type="button" title="Search this description with Plotline">✦ <span></span></button>
   <aside class="panel" role="dialog" aria-label="Plotline picks">
     <div class="head"><b>✦ Plotline</b><span class="q"></span><button class="x" type="button" title="Close">✕</button></div>
+    <div class="newq"><span></span><button type="button">✦ Search this</button></div>
     <div class="body"></div>
     <div class="foot">Picks on ${SITE.name} India. <a target="_blank" rel="noopener">See every app on plotline.co.in ↗</a></div>
   </aside>`;
@@ -73,6 +80,9 @@
   const chip = $(".chip"), panel = $(".panel"), body = $(".body");
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   let current = "", asked = "";
+  let openedOn = "";      // the page the panel was opened on; leaving it (e.g. to play a title) closes the panel
+  // The title "Find on ..." just searched (kept across the page load it causes), so it isn't offered as a search
+  let jumpedTo = sessionStorage.getItem("plotline-jumped") || "";
 
   // What's in the app's search box: from the address when the app keeps it there (Netflix does, as you
   // type), otherwise from the search box itself. Only the search box is read, nothing else on the page.
@@ -85,16 +95,24 @@
   }
 
   function update() {
+    const isOpen = panel.classList.contains("on");
+    if (isOpen && location.pathname !== openedOn) { close(); return; }   // left the search page: get out of the way
     const q = appQuery();
     if (q === current) return;
     current = q;
-    const isDescription = q.split(/\s+/).filter(Boolean).length >= MIN_WORDS;
-    chip.classList.toggle("on", isDescription && !panel.classList.contains("on"));
+    const isDescription = q.split(/\s+/).filter(Boolean).length >= MIN_WORDS && q !== jumpedTo;
+    // Panel open and the person searched something else: offer it (not run it, since Netflix updates on every keystroke)
+    const fresh = isOpen && isDescription && q !== asked;
+    $(".newq").classList.toggle("on", fresh);
+    $(".newq span").textContent = fresh ? `New search: “${q}”` : "";
+    chip.classList.toggle("on", isDescription && !isOpen);
     chip.querySelector("span").textContent = `Search “${q.length > 40 ? q.slice(0, 40) + "…" : q}” with Plotline`;
   }
 
   function open(q) {
     asked = q;
+    openedOn = location.pathname;
+    $(".newq").classList.remove("on");
     chip.classList.remove("on");
     panel.classList.add("on");
     $(".q").textContent = `“${q}”`;
@@ -130,13 +148,16 @@
         </div>
       </div>`).join("");
     body.querySelectorAll(".go").forEach(b => b.onclick = () => {
-      location.href = SITE.search(list[+b.dataset.i].title);
+      jumpedTo = list[+b.dataset.i].title;
+      sessionStorage.setItem("plotline-jumped", jumpedTo);
+      location.href = SITE.search(jumpedTo);
     });
   }
 
   function close() { panel.classList.remove("on"); current = ""; update(); }
 
   chip.onclick = () => open(current);
+  $(".newq button").onclick = () => open(current);
   $(".x").onclick = close;
   document.addEventListener("keydown", e => { if (e.key === "Escape" && panel.classList.contains("on")) close(); }, true);
 
