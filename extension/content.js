@@ -4,11 +4,11 @@
 (() => {
   // Each app: Plotline's name for it, where its search text sits in the address, and its search page
   const SITES = {
-    "www.netflix.com":   {service: "netflix", name: "Netflix",     color: "#e50914", param: "q",
+    "www.netflix.com":   {service: "netflix", name: "Netflix",     color: "#e50914", param: "q", searchPage: /^\/search/,
                           search: t => `/search?q=${encodeURIComponent(t)}`},
-    "www.primevideo.com":{service: "prime",   name: "Prime Video", color: "#1a98ff", param: "phrase",
+    "www.primevideo.com":{service: "prime",   name: "Prime Video", color: "#1a98ff", param: "phrase", searchPage: /\/search/,
                           search: t => `/search?phrase=${encodeURIComponent(t)}`},
-    "www.hotstar.com":   {service: "hotstar", name: "JioHotstar",  color: "#1f80e0", param: "search_query",
+    "www.hotstar.com":   {service: "hotstar", name: "JioHotstar",  color: "#1f80e0", param: "search_query", searchPage: /\/(explore|search)/,
                           search: t => `/in/explore?search_query=${encodeURIComponent(t)}`},
   };
   const SITE = SITES[location.hostname];
@@ -30,6 +30,10 @@
       box-shadow: 0 10px 30px rgba(255, 61, 113, .35); }
     .chip.on { display: inline-flex; }
     .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chip button { all: unset; cursor: pointer; display: inline-flex; gap: 8px; min-width: 0; }
+    .chip .go-chip { flex: 1; }
+    .chip .nochip { padding: 0 2px 0 6px; opacity: .75; border-left: 1px solid rgba(255,255,255,.35); }
+    .chip .nochip:hover { opacity: 1; }
     .chip:hover { filter: brightness(1.08); }
     .panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 2147483647; width: min(440px, 100vw);
       display: none; flex-direction: column; background: #0f0f15; color: #f3f1f7; border-left: 1px solid #26262f;
@@ -67,7 +71,7 @@
     .foot { padding: 12px 18px; border-top: 1px solid #26262f; font-size: 12px; color: #8d899b; }
     .foot a { color: #ff7a45; text-decoration: none; }
   </style>
-  <button class="chip" type="button" title="Search this description with Plotline">✦ <span></span></button>
+  <div class="chip"><button class="go-chip" type="button" title="Search this description with Plotline">✦ <span></span></button><button class="nochip" type="button" title="Not now">✕</button></div>
   <aside class="panel" role="dialog" aria-label="Plotline picks">
     <div class="head"><b>✦ Plotline</b><span class="q"></span><button class="x" type="button" title="Close">✕</button></div>
     <div class="newq"><span></span><button type="button">✦ Search this</button></div>
@@ -79,7 +83,9 @@
   const $ = s => root.querySelector(s);
   const chip = $(".chip"), panel = $(".panel"), body = $(".body");
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-  let current = "", asked = "";
+  let current = "", asked = "", changedAt = 0;
+  const dismissed = new Set();   // searches the person closed or waved away: don't offer them again
+  const titleCheck = new Map();  // search -> true (a film/show name), false (a description) or "checking"
   let openedOn = "";      // the page the panel was opened on; leaving it (e.g. to play a title) closes the panel
   // The title "Find on ..." just searched (kept across the page load it causes), so it isn't offered as a search
   let jumpedTo = sessionStorage.getItem("plotline-jumped") || "";
@@ -94,18 +100,31 @@
     return (box && box.value || "").trim().slice(0, 300);
   }
 
+  const enoughWords = q => q.split(/\s+/).filter(Boolean).length >= MIN_WORDS;
+
   function update() {
     const isOpen = panel.classList.contains("on");
     if (isOpen && location.pathname !== openedOn) { close(); return; }   // left the search page: get out of the way
-    const q = appQuery();
-    if (q === current) return;
-    current = q;
-    const isDescription = q.split(/\s+/).filter(Boolean).length >= MIN_WORDS && q !== jumpedTo;
+    // Only on the app's search page: an old search left in the box elsewhere (e.g. the home page) doesn't count
+    const q = SITE.searchPage.test(location.pathname) ? appQuery() : "";
+    if (q !== current) { current = q; changedAt = Date.now(); }
+    // Once the typing pauses, ask whether it's a film/show name (the app's own search handles those)
+    if (enoughWords(q) && !titleCheck.has(q) && Date.now() - changedAt >= 600 && chrome.runtime?.id) {
+      titleCheck.set(q, "checking");
+      chrome.runtime.sendMessage({type: "isTitle", q}, res => { titleCheck.set(q, !!res?.title); showChip(); });
+    }
+    showChip();
+  }
+
+  function showChip() {
+    const q = current, isOpen = panel.classList.contains("on");
+    const offer = enoughWords(q) && q !== jumpedTo && !dismissed.has(q)
+      && (titleCheck.get(q) === false || !chrome.runtime?.id);
     // Panel open and the person searched something else: offer it (not run it, since Netflix updates on every keystroke)
-    const fresh = isOpen && isDescription && q !== asked;
+    const fresh = isOpen && offer && q !== asked;
     $(".newq").classList.toggle("on", fresh);
     $(".newq span").textContent = fresh ? `New search: “${q}”` : "";
-    chip.classList.toggle("on", isDescription && !isOpen);
+    chip.classList.toggle("on", offer && !isOpen);
     chip.querySelector("span").textContent = `Search “${q.length > 40 ? q.slice(0, 40) + "…" : q}” with Plotline`;
   }
 
@@ -118,6 +137,11 @@
     $(".q").textContent = `“${q}”`;
     $(".foot a").href = `https://plotline.co.in/?q=${encodeURIComponent(q)}`;
     body.innerHTML = `<div class="spin"></div><p class="msg">AI is searching ${SITE.name} India…</p>`;
+    // After the extension is reloaded or updated, a tab opened before that loses its link to it
+    if (!chrome.runtime?.id) {
+      body.innerHTML = `<p class="msg">Plotline was just updated. Refresh this page (Cmd+R / Ctrl+R) and try again.</p>`;
+      return;
+    }
     chrome.runtime.sendMessage({type: "recommend", q, services: SITE.service}, res => {
       if (asked !== q) return;   // a newer search took over
       if (!res || !res.ok) {
@@ -154,9 +178,10 @@
     });
   }
 
-  function close() { panel.classList.remove("on"); current = ""; update(); }
+  function close() { panel.classList.remove("on"); dismissed.add(current); dismissed.add(asked); showChip(); }
 
-  chip.onclick = () => open(current);
+  $(".go-chip").onclick = () => open(current);
+  $(".nochip").onclick = () => { dismissed.add(current); showChip(); };
   $(".newq button").onclick = () => open(current);
   $(".x").onclick = close;
   document.addEventListener("keydown", e => { if (e.key === "Escape" && panel.classList.contains("on")) close(); }, true);

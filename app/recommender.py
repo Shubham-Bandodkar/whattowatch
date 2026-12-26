@@ -128,6 +128,7 @@ def _search(full_query: str, rw, size: int = CANDIDATES, like: LikeBut | None = 
         twist = ""     # "but Indian" / "but Hindi" is only a filter: keep X's story as it is
     vectors = [v for v in [steer(like.movie_id, twist)] if v is not None] if like else None
     pool = max(100, size)
+    clock = [time.perf_counter()]   # step timings, shown in debug: the small server is slow, so it's worth knowing where
     found = search_many(texts, top_k=pool, filters=filters, query_vectors=vectors)
     if not found and not filters.is_empty():  # nothing passes the filters: search everything
         filters = Filters(genres=filters.genres)
@@ -135,6 +136,7 @@ def _search(full_query: str, rw, size: int = CANDIDATES, like: LikeBut | None = 
 
     # 2. Keyword matches: films TMDB tagged "video game" etc. are added and boosted, since
     #    one-idea queries often embed poorly ("villain came out of an action game").
+    clock.append(time.perf_counter())
     hits = keyword_hits(rw.keywords, filters)
     in_found = {m["id"] for m in found}
     kw_extra = get_movies([i for i in hits if i not in in_found], full_query, filters.genres)
@@ -149,11 +151,14 @@ def _search(full_query: str, rw, size: int = CANDIDATES, like: LikeBut | None = 
     #    meaning to the request. They are ranked like the main search (with the popularity
     #    boost: people remember well-known films), and the best few always reach the LLM with
     #    their passage, which it uses to judge whether the scene fits.
+    clock.append(time.perf_counter())
     words = plot_hits(f"{full_query} {' '.join(rw.keywords)}", filters, limit=PLOT_POOL)
     by_id = {m["id"]: m for m in found}
     by_id.update({m["id"]: m for m in get_movies([i for i in words if i not in by_id], full_query, filters.genres)})
+    clock.append(time.perf_counter())
     query_vectors = [embed_query(t)[0] for t in dict.fromkeys(t for t in texts if t)]
     meaning = passage_matches(query_vectors, list(by_id))
+    clock.append(time.perf_counter())
     plot_rank = {}
     for i, m in by_id.items():
         if i in meaning or i in words:
@@ -191,6 +196,9 @@ def _search(full_query: str, rw, size: int = CANDIDATES, like: LikeBut | None = 
     debug = {"search_text": rw.search_text, "suggested_titles": rw.titles, "keywords": rw.keywords, "filters": filters.describe(),
              "title_matches": [m["title"] for m in extra],
              "plot_matches": [m["title"] for m in candidates if m.get("passage")]}
+    clock.append(time.perf_counter())
+    debug["steps"] = dict(zip(["embedding_search", "keywords", "plot_words", "plot_passages", "titles_and_rest"],
+                              (round(b - a, 2) for a, b in zip(clock, clock[1:]))))
     if like:
         debug["like"] = {"id": like.movie_id, "twist": like.twist}
     return candidates, debug

@@ -17,7 +17,11 @@ SERVICES = {
     "sonyliv": ("SonyLIV", ["sony liv", "sonyliv"]),
     "apple": ("Apple TV", ["apple tv"]),
 }
-LOOKUP_THREADS = 8   # TMDB lookups at once when filtering candidates
+LOOKUP_THREADS = 16  # TMDB lookups at once when filtering candidates
+LOOKUP_BATCH = 32    # check candidates in batches, best first, and stop once enough are found
+# One pool for the server's whole life: its threads keep their TMDB connections open between
+# searches, instead of a new pool (and a new secure connection per thread) for every search
+_lookup_pool = ThreadPoolExecutor(LOOKUP_THREADS, thread_name_prefix="tmdb")
 LIVE_REQUESTS_PER_SECOND = 40   # TMDB allows about 50 a second; a visitor is waiting
 
 _tmdb: TMDB | None = None
@@ -76,9 +80,14 @@ def keep_on_services(movies: list[dict], services: list[str], limit: int) -> lis
     Each kept movie gets "on_services": the chosen apps it is on."""
     if not services:
         return movies[:limit]
-    with ThreadPoolExecutor(LOOKUP_THREADS) as pool:
-        found = list(pool.map(lambda m: streams_on(m, services), movies))
-    return [{**m, "on_services": on} for m, on in zip(movies, found) if on][:limit]
+    kept = []
+    for start in range(0, len(movies), LOOKUP_BATCH):
+        batch = movies[start:start + LOOKUP_BATCH]
+        found = _lookup_pool.map(lambda m: streams_on(m, services), batch)
+        kept += [{**m, "on_services": on} for m, on in zip(batch, found) if on]
+        if len(kept) >= limit:
+            break
+    return kept[:limit]
 
 
 TRAILER_CACHE_DAYS = 7

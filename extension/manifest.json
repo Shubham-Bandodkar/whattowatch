@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Plotline: describe a vibe, find it on Netflix, Prime and JioHotstar",
   "short_name": "Plotline",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Search Netflix, Prime Video and JioHotstar by plot, mood or a scene you remember. Right-click any text to find it on Plotline.",
   "icons": {
     "16": "icons/icon-16.png",
